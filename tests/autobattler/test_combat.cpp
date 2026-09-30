@@ -1,6 +1,7 @@
 #include "autobattler/ab_core.h"
 #include "ab_test.h"
 
+#include <stddef.h>
 #include <string.h>
 
 using namespace ab;
@@ -1368,8 +1369,36 @@ static void testSurvivorsAndStats()
 	CHECK_EQ(stars, 2);
 }
 
+// The engine glue reads these structs field by field, and the determinism check
+// compares them byte for byte. Sizes that hold on the host must hold on the GameCube
+// (4-byte int, 2-byte short), so no compiler may add or drop padding here. Structs
+// with pointers (Data, Combat, Game) only need aligned members.
+static void testLayout()
+{
+	CHECK_EQ(sizeof(Rng), 4);
+	CHECK_EQ(sizeof(UnitInst), 2);
+	CHECK_EQ(sizeof(Event), 12);
+	CHECK_EQ(sizeof(Fighter), 72);
+	CHECK_EQ(sizeof(Pool), MAX_UNIT_TYPES);
+	CHECK_EQ(sizeof(Player), 104);
+	CHECK_EQ(offsetof(Fighter, hp) % 4, 0);
+	CHECK_EQ(offsetof(Fighter, armor) % 2, 0);
+	CHECK_EQ(offsetof(Event, value) % 4, 0);
+	CHECK_EQ(offsetof(Player, board) % 2, 0);
+	CHECK_EQ(offsetof(Game, roundCount) % 4, 0);
+	CHECK_EQ(offsetof(Game, seed) % 4, 0);
+	CHECK_EQ(offsetof(Game, shownPlayer) % 4, 0);
+	CHECK_EQ(offsetof(Game, damage) % 4, 0);
+	CHECK_EQ(offsetof(Combat, fighterCount) % 4, 0);
+	CHECK_EQ(offsetof(Combat, events) % 4, 0);
+	// Every index the glue stores in a signed char fits.
+	CHECK(MAX_FIGHTERS <= 127 && HEXES <= 127 && MAX_UNIT_TYPES <= 127);
+	CHECK(COMBAT_TICK_LIMIT <= 65535); // Event::tick is an unsigned short
+}
+
 int main()
 {
+	testLayout();
 	testAdd();
 	testInitIsClean();
 	testTargeting();

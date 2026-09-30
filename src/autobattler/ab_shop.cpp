@@ -371,6 +371,9 @@ int buyXp(Player* p)
 
 void addXp(Player* p, int xp)
 {
+	if (p->level < 1) {
+		p->level = 1; // kXpToNext is indexed by level - 1
+	}
 	if (xp <= 0 || p->level >= MAX_LEVEL) {
 		return;
 	}

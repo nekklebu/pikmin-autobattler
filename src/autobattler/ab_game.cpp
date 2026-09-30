@@ -738,22 +738,25 @@ struct Preset {
 
 // Front row is hexes 21-27, row 2 is 14-20, row 1 is 7-13, row 0 is 0-6.
 const Preset kPresets[] = {
-	// 0: 3v3 of 1-costs: Kochappy, Tobi, UjiA against BlueKochappy, ElecBug, YellowKochappy.
+	// 0: 3v3 of cheap units: Kochappy (1), Tobi (3), UjiA (1) against BlueKochappy (1), ElecBug (1), YellowKochappy (3).
 	{ 3, 3, { { 1, 1, 24 }, { 14, 1, 22 }, { 12, 1, 26 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } },
 	        { { 44, 1, 24 }, { 28, 1, 17 }, { 45, 1, 22 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } },
-	// 1: 3v3 of 2-costs: Chappy, UjiB, Frog against MaroFrog, FireOtakara, Jigumo.
+	// 1: 3v3 of mid units: Chappy (2), UjiB (4), Frog (3) against MaroFrog (4), FireOtakara (2), Jigumo (1).
 	{ 3, 3, { { 2, 1, 24 }, { 13, 1, 22 }, { 17, 1, 26 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } },
 	        { { 18, 1, 24 }, { 59, 1, 17 }, { 63, 1, 22 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } },
-	// 2: 4v4 with abilities: slam, breath, stun and shield against blast, strike and shield.
+	// 2: 4v4 with abilities: Frog (3, slam), FireOtakara (2, breath), ElecOtakara (3, stun), Jigumo (1, shield)
+	//    against Chappy (2, strike), WaterOtakara (2, blast), UjiB (4, slam), UjiA (1, shield).
 	{ 4, 4, { { 17, 1, 24 }, { 59, 1, 17 }, { 62, 1, 22 }, { 63, 1, 26 }, { 0, 0, 0 }, { 0, 0, 0 } },
 	        { { 2, 1, 24 }, { 60, 1, 17 }, { 13, 1, 22 }, { 12, 1, 26 }, { 0, 0, 0 }, { 0, 0, 0 } } },
-	// 3: 4v4 of 3-costs, two of them 2 star.
+	// 3: 4v4 of 2, 3 and 4 costs, two of them 2 star: BlueChappy (4), Tank (2, 2 star), Kabuto (4), Fuefuki (2)
+	//    against YellowChappy (4), GasOtakara (4), KumaChappy (4, 2 star), Wtank (3).
 	{ 4, 4, { { 42, 1, 24 }, { 24, 2, 17 }, { 75, 1, 22 }, { 41, 1, 26 }, { 0, 0, 0 }, { 0, 0, 0 } },
 	        { { 43, 1, 24 }, { 61, 1, 17 }, { 35, 2, 22 }, { 25, 1, 26 }, { 0, 0, 0 }, { 0, 0, 0 } } },
-	// 4: 5v5 traits: five Grub-dogs and Chompers against four Dweevils and a Crustacean.
+	// 4: 5v5 traits: five Grub-dogs (costs 1, 3, 2, 4, 4) against four Dweevils (costs 2, 2, 3, 4) and a Crustacean (1).
 	{ 5, 5, { { 1, 1, 24 }, { 45, 1, 22 }, { 2, 1, 26 }, { 42, 1, 23 }, { 43, 1, 25 }, { 0, 0, 0 } },
 	        { { 59, 1, 17 }, { 60, 1, 18 }, { 62, 1, 24 }, { 61, 1, 16 }, { 63, 1, 22 }, { 0, 0, 0 } } },
-	// 5: 6v6 of 4 and 5 costs.
+	// 5: 6v6 of costs 2 to 5: Emperor Bulblax (5), Damagumo (3), Houdai (3), SnakeWhole (3), SnakeCrow (2),
+	//    MiniHoudai (2) against BigFoot (5), KumaChappy (4), Rkabuto (5), Hanachirashi (5), DangoMushi (5), Wtank (3).
 	{ 6, 6, { { 53, 1, 24 }, { 56, 1, 22 }, { 66, 1, 17 }, { 70, 1, 26 }, { 34, 1, 23 }, { 78, 1, 10 } },
 	        { { 69, 1, 24 }, { 35, 1, 22 }, { 95, 1, 17 }, { 55, 1, 18 }, { 94, 1, 26 }, { 25, 1, 14 } } },
 };

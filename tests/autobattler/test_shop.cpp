@@ -765,6 +765,13 @@ static void testXp()
 	CHECK_EQ(p.xp, 4);
 	CHECK_EQ(buyXp(&p), 0);
 
+	// A level below 1 is repaired instead of indexing kXpToNext[-1].
+	playerInit(&p, 0, 0);
+	p.level = 0;
+	addXp(&p, 1);
+	CHECK_EQ(p.level, 1);
+	CHECK_EQ(p.xp, 1);
+
 	// At max level it refuses and keeps the gold.
 	p.level = MAX_LEVEL;
 	p.xp    = 0;

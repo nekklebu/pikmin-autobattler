@@ -464,10 +464,14 @@ void testDefaultData()
 			CHECK(u.abilityPower[s] > u.abilityPower[s - 1]);
 		}
 		CHECK(u.hp[0] > 0 && u.attack[0] > 0 && u.abilityPower[0] > 0);
-		// Roughly the x1.8 and x3.24 scaling of PLAN.md.
-		CHECK(u.hp[1] * 100 >= u.hp[0] * 170 && u.hp[1] * 100 <= u.hp[0] * 190);
-		CHECK(u.hp[2] * 100 >= u.hp[0] * 310 && u.hp[2] * 100 <= u.hp[0] * 340);
-		CHECK(u.abilityPower[2] * 100 >= u.abilityPower[0] * 215 && u.abilityPower[2] * 100 <= u.abilityPower[0] * 235);
+		// The star scaling of PLAN.md section 4: HP x1.72 and x3.12, attack x1.5 and x2.3,
+		// ability x1.5 and x2.2, each within a few percent for rounding.
+		CHECK(u.hp[1] * 100 >= u.hp[0] * 168 && u.hp[1] * 100 <= u.hp[0] * 176);
+		CHECK(u.hp[2] * 100 >= u.hp[0] * 308 && u.hp[2] * 100 <= u.hp[0] * 316);
+		CHECK(u.attack[1] * 100 >= u.attack[0] * 146 && u.attack[1] * 100 <= u.attack[0] * 154);
+		CHECK(u.attack[2] * 100 >= u.attack[0] * 226 && u.attack[2] * 100 <= u.attack[0] * 234);
+		CHECK(u.abilityPower[1] * 100 >= u.abilityPower[0] * 146 && u.abilityPower[1] * 100 <= u.abilityPower[0] * 154);
+		CHECK(u.abilityPower[2] * 100 >= u.abilityPower[0] * 216 && u.abilityPower[2] * 100 <= u.abilityPower[0] * 224);
 
 		if (u.cost >= 1 && u.cost <= MAX_COST) {
 			perCost[u.cost]++;
@@ -475,6 +479,13 @@ void testDefaultData()
 			atkSum[u.cost] += u.attack[0];
 		}
 	}
+
+	// The roster spread of PLAN.md section 4: 6 / 8 / 8 / 7 / 5 units per cost.
+	CHECK_EQ(perCost[1], 6);
+	CHECK_EQ(perCost[2], 8);
+	CHECK_EQ(perCost[3], 8);
+	CHECK_EQ(perCost[4], 7);
+	CHECK_EQ(perCost[5], 5);
 
 	// Enough units at every cost to fill a shop, growing stats with cost.
 	for (int c = 1; c <= MAX_COST; c++) {

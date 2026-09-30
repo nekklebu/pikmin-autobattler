@@ -48,14 +48,17 @@ Module ownership (one owner per file; add to `ab_core.h` only inside your own se
 
 ## 3. Game rules
 
+The multiplayer rules in this section (rounds, pairings, bots, balance targets) are being
+replaced by `ROGUELITE.md`. The combat, shop, traits and data rules below still apply.
+
 ### Board and units
 - Combat board 7 columns x 8 rows of hexes, "odd-r" layout. Side 0 holds rows 0-3, side 1 rows
   4-7. Each player places on their own 7x4 half (own row 3 is the front); side 1 is turned 180
   degrees onto the combat board with `hexMirror`.
 - A player may field as many units as their level (1-9). The bench holds 9.
 - Three copies of a unit at the same star level merge into one of the next level (max 3 stars).
-  Rough stat scaling per star: HP and attack x1.8 at 2 stars and x3.24 at 3 stars; ability power
-  x1.5 and x2.25.
+  Stat scaling per star: HP x1.72 at 2 stars and x3.12 at 3 stars; attack x1.5 and x2.3;
+  ability power x1.5 and x2.2.
 
 ### Combat (ab_combat)
 One tick = 1/30 s. The limit is `COMBAT_TICK_LIMIT` (45 s); reaching it is a draw (`winner = 2`).
@@ -76,6 +79,20 @@ Damage: `amount * 100 / (100 + armor)`, then `* (100 - resist[element]) / 100` (
 shields absorb first, the target gains 5 mana (capped at `manaMax`), lifesteal heals the
 attacker. At 0 HP: `EV_DIE`. After every fighter has acted, a side with no fighters left loses
 (both empty is a draw), and `EV_END` is emitted.
+
+Conventions the list above leaves open (all in `ab_combat.cpp`):
+- A hit never does less than 1 damage, however high the armor or resist.
+- A cast ends the fighter's turn. Strike, breath, blast, stun, heal, shield and burn wait (mana
+  stays full) until the target is in attack range; slam waits for an enemy within its radius;
+  leap waits for an enemy within its radius and a free hex beside it.
+- `attackCd` counts down at the start of every turn, including stunned and moving ones. A move of
+  N ticks puts the fighter back to work N ticks later; a stun of N ticks skips N turns.
+- Events carry the index of the tick that made them (the first step is tick 0). A draw by the
+  tick limit ends with `Combat::tick == COMBAT_TICK_LIMIT`.
+- The combat never draws from `Combat::rng`: ties break by index or neighbour order.
+- Shields refresh rather than stack: a new shield only replaces a smaller one.
+- Shield and heal teams can out-heal a weak attacker for the full 45 s (the draws `sim` counts).
+  That is a balance matter for the data, not a stuck fight: nobody ends up unable to reach a target.
 
 Abilities are described in `ab_core.h` (`AbilityKind`). Breath walks `radius` hexes from the caster
 toward the target, each step taking the neighbour closest to the target (first in order on ties).
@@ -117,10 +134,14 @@ the trait. HP bonuses raise current HP too; haste never takes `attackTicks` belo
 ### Bots (ab_bot)
 Every bot uses `Game::rng` only, so games replay exactly.
 - **Buying:** pairs and triples first, then units that grow its two strongest traits.
-- **Money:** keeps the 10/20/30/40/50 interest breakpoints unless HP is under 40.
+- **Money:** keeps the 10/20/30/40/50 interest breakpoints unless HP is under 50 (every style; see
+  the thresholds below).
 - **Levelling by style:**
-  - STANDARD: L4 at 2-1, L5 at 2-5, L6 at 3-2, L7 at 4-1, L8 at 5-1; spends everything at 4-1 when HP is under 50.
-  - REROLL: L5 by 2-5, then rolls down to 50 gold each round for three-star 1 and 2 costs.
+  - STANDARD: L4 at 2-1, L5 at 2-5, L6 at 3-2, L7 at 4-1, L8 at 5-1, L9 at 6-1. Rolls down to 50
+    gold each round. Spends everything below 50 HP, and from 4-1 below 60 HP.
+  - REROLL: the same levels as STANDARD but no L4 step. From level 5 it rolls down to 50 gold each
+    round, keeping 30 gold when buying units that only grow a trait at level 5-6, and buys 1 and 2
+    costs for three-stars.
   - FAST8: saves to 50, levels with the surplus, L8 at 4-2, then rolls at L8.
 - **Placing:** fields its strongest units up to the cap. Melee units go in the front row, range 2
   in row 2, longer range in the back row, filling from the centre out.
@@ -136,29 +157,38 @@ Over 2000 eight-bot games:
 
 ## 4. Roster (ab_data)
 
-About 34 units drawn from Pikmin 2's enemies. Each has one family and one role trait, and an
-element where it fits. `enemyId` is its `EEnemyTypeID` (`include/Game/enemyInfo.h`). Suggested
-spread; the data author finalises names, stats and abilities:
+34 units drawn from Pikmin 2's enemies. Each has a family trait and a role trait, and some a third
+trait (a second family or Breadbug). An element is set where it fits. `enemyId` is its
+`EEnemyTypeID` (`include/Game/enemyInfo.h`). The balance pass moved some units between costs, so
+this is the shipped spread (names and stats are in `ab_data.cpp`):
 
-- **1 cost (8):** Dwarf Red Bulborb, Dwarf Orange Bulborb, Snow Bulborb, Dwarf Bulbear,
-  Female Sheargrub, Shearwig, Anode Beetle, Breadbug
-- **2 cost (8):** Red Bulborb, Male Sheargrub, Yellow Wollywog, Wollywog, Fiery Dweevil,
-  Caustic Dweevil, Anode Dweevil, Hermit Crawmad
-- **3 cost (7):** Orange Bulborb, Hairy Bulborb, Fiery Blowhog, Watery Blowhog, Munge Dweevil,
-  Armored Cannon Beetle Larva, Antenna Beetle
-- **4 cost (6):** Spotty Bulbear, Gatling Groink, Decorated Cannon Beetle, Withering Blowhog,
-  Burrowing Snagret, Segmented Crawbster
-- **5 cost (5):** Emperor Bulblax, Beady Long Legs, Raging Long Legs, Man-at-Legs, Pileated Snagret
+- **1 cost (6):** Dwarf Red Bulborb, Dwarf Orange Bulborb, Dwarf Bulbear, Female Sheargrub,
+  Anode Beetle, Hermit Crawmad
+- **2 cost (8):** Breadbug, Red Bulborb, Fiery Dweevil, Caustic Dweevil, Fiery Blowhog, Antenna
+  Beetle, Gatling Groink, Burrowing Snagret
+- **3 cost (8):** Snow Bulborb, Shearwig, Yellow Wollywog, Anode Dweevil, Watery Blowhog, Beady
+  Long Legs, Man-at-Legs, Pileated Snagret
+- **4 cost (7):** Male Sheargrub, Wollywog, Orange Bulborb, Hairy Bulborb, Munge Dweevil,
+  Armored Cannon Beetle Larva, Spotty Bulbear
+- **5 cost (5):** Decorated Cannon Beetle, Withering Blowhog, Segmented Crawbster, Emperor
+  Bulblax, Raging Long Legs
 
-Families: Grub-dog (Bulborbs, Bulbears, Bulblax), Dweevil, Blowhog, Amphituber (Wollywogs),
-Mandiblard (Sheargrubs, Shearwig), Beetle, Arachnorb (Long Legs, Man-at-Legs), Snagret,
-Crustacean (Crawmad, Crawbster), Breadbug.
+Families (11 traits): Grub-dog (the Bulborbs; lifesteal), Bulbear (armor), Dweevil (starting
+mana), Blowhog (ability power), Amphituber (Wollywogs; HP), Mandiblard (Sheargrubs, Shearwig; haste),
+Beetle (armor), Arachnorb (Long Legs, Man-at-Legs, Groink; HP), Snagret (attack), Crustacean
+(Crawmad, Crawbster, Larva, Antenna Beetle; fire resist), Breadbug (Breadbug, plus Shearwig and Fiery Blowhog as a third trait; team-wide starting mana).
+Bulbear is its own trait: Dwarf Bulbear, Spotty Bulbear, Emperor Bulblax and Dwarf Orange Bulborb
+carry it. Some units carry a third trait: Dwarf Orange Bulborb (Bulbear), Shearwig and Fiery
+Blowhog (Breadbug), Armored Cannon Beetle Larva and Antenna Beetle (Crustacean).
 
-Roles: Chomper (melee damage), Bruiser (tank), Spitter (ranged), Bomber (area abilities),
-Guardian (shields and heals, team-wide).
+Roles (5 traits): Chomper (melee damage, attack), Bruiser (tank, HP), Spitter (ranged, haste),
+Bomber (area abilities, ability power), Guardian (shields and heals, team-wide armor).
 
-Stat scale at 1 star: 1-cost HP about 500-650, attack 40-55; each cost step adds about 15-20%.
-Attack every 25-50 ticks, move 10-15 ticks per hex, mana 50-120.
+Stat scale at 1 star: 1-cost HP about 490-645, attack 53-68. Each cost step multiplies HP by about
+x1.42 and attack by about x1.38, so a 3-star 1-cost roughly matches a 1-star 4-cost. Stars scale HP
+x1.72 and x3.12, attack x1.5 and x2.3, ability power x1.5 and x2.2. Attack every 26-44 ticks, move
+10-15 ticks per hex, mana 60-105. `tests/autobattler/test_traits.cpp` checks these ratios and the
+per-cost counts.
 
 Units whose spawning is doubtful are left out on purpose: hazards, plants, eggs, Candypop Buds,
 stationary bosses (Empress Bulblax), and anything marked "crashes" in `enemyInfo.h`. Big models

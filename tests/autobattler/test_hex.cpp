@@ -68,8 +68,47 @@ static void testRng()
 	CHECK_EQ(rngRange(&a, 0), 0);
 }
 
+// Indices off the board never reach a division and never index an array.
+static void testOffBoard()
+{
+	unsigned char blocked[HEXES] = { 0 };
+	int bad[4]                   = { NONE, -50, HEXES, HEXES + 40 };
+	int nb[6];
+	for (int i = 0; i < 4; i++) {
+		CHECK_EQ(hexCol(bad[i]), NONE);
+		CHECK_EQ(hexRow(bad[i]), NONE);
+		CHECK_EQ(hexMirror(bad[i]), NONE);
+		CHECK_EQ(hexNeighbors(bad[i], nb), 0);
+		CHECK_EQ(hexDistance(bad[i], 0), HEXES);
+		CHECK_EQ(hexDistance(0, bad[i]), HEXES);
+		CHECK_EQ(hexStepToward(bad[i], 0, 1, blocked), NONE);
+		CHECK_EQ(hexStepToward(0, bad[i], 1, blocked), NONE);
+	}
+	// Mirroring twice gives the hex back, and it never lands on itself.
+	for (int h = 0; h < HEXES; h++) {
+		CHECK_EQ(hexMirror(hexMirror(h)), h);
+		CHECK(hexMirror(h) != h);
+	}
+	// Neighbours are symmetric: if b is next to a, a is next to b.
+	for (int a = 0; a < HEXES; a++) {
+		int n = hexNeighbors(a, nb);
+		for (int k = 0; k < n; k++) {
+			int back[6];
+			int m     = hexNeighbors(nb[k], back);
+			bool seen = false;
+			for (int j = 0; j < m; j++) {
+				if (back[j] == a) {
+					seen = true;
+				}
+			}
+			CHECK(seen);
+		}
+	}
+}
+
 int main()
 {
+	testOffBoard();
 	testDistanceAndNeighbours();
 	testStepToward();
 	testRng();

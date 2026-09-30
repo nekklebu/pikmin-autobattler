@@ -6,6 +6,12 @@ namespace {
 
 int iabs(int v) { return v < 0 ? -v : v; }
 
+// An index off the board (NONE included) must never reach `%` or `/`: dividing a
+// negative number is implementation-defined in C++98. Such an index gives NONE from
+// hexCol, hexRow and hexMirror, HEXES from hexDistance (farther than any real pair),
+// no neighbours and no path.
+bool onBoard(int hex) { return hex >= 0 && hex < HEXES; }
+
 // Axial q for an "odd-r" offset hex. Rows are never negative, so the
 // division is exact and safe on both compilers.
 int axialQ(int col, int row) { return col - (row - (row & 1)) / 2; }
@@ -24,12 +30,15 @@ int hexIndex(int col, int row)
 	return row * BOARD_COLS + col;
 }
 
-int hexCol(int hex) { return hex % BOARD_COLS; }
+int hexCol(int hex) { return onBoard(hex) ? hex % BOARD_COLS : (int)NONE; }
 
-int hexRow(int hex) { return hex / BOARD_COLS; }
+int hexRow(int hex) { return onBoard(hex) ? hex / BOARD_COLS : (int)NONE; }
 
 int hexDistance(int a, int b)
 {
+	if (!onBoard(a) || !onBoard(b)) {
+		return HEXES;
+	}
 	int dq = axialQ(hexCol(a), hexRow(a)) - axialQ(hexCol(b), hexRow(b));
 	int dr = hexRow(a) - hexRow(b);
 	return (iabs(dq) + iabs(dr) + iabs(dq + dr)) / 2;
@@ -37,6 +46,9 @@ int hexDistance(int a, int b)
 
 int hexNeighbors(int hex, int out[6])
 {
+	if (!onBoard(hex)) {
+		return 0;
+	}
 	int col                  = hexCol(hex);
 	int row                  = hexRow(hex);
 	const signed char(*d)[2] = (row & 1) ? kOdd : kEven;
@@ -51,10 +63,13 @@ int hexNeighbors(int hex, int out[6])
 }
 
 // A 180 degree turn of the board, which keeps hex adjacency in odd-r layout.
-int hexMirror(int hex) { return HEXES - 1 - hex; }
+int hexMirror(int hex) { return onBoard(hex) ? HEXES - 1 - hex : (int)NONE; }
 
 int hexStepToward(int from, int target, int range, const unsigned char blocked[HEXES])
 {
+	if (!onBoard(from) || !onBoard(target)) {
+		return NONE;
+	}
 	if (hexDistance(from, target) <= range) {
 		return from;
 	}

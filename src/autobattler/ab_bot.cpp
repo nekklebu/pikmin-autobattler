@@ -10,9 +10,9 @@
 //   bot's two strongest traits (most distinct unit types owned), unless the
 //   bot owns fewer units than its level, which it fills with the best buy.
 // - Interest breakpoints (10/20/.../50 gold) are kept by every style except
-//   when hp is under 40. Star-ups and filling the board may dip below them.
-// - Rolling: STANDARD rolls down to 50 gold, REROLL does the same from level 5,
-//   FAST8 rolls down to 20 from level 8, and a bot under 40 hp spends it all.
+//   when hp is under 50. Star-ups and filling the board may dip below them.
+// - Rolling: STANDARD and REROLL (from level 5) roll down to 50 gold, FAST8 rolls down
+//   to 20 from level 8, and a bot under 50 hp spends it all.
 
 namespace ab {
 
@@ -21,6 +21,9 @@ namespace {
 enum {
 	MAX_OWNED       = SIDE_HEXES + BENCH_SLOTS,
 	INTEREST_CAP    = 50,
+	REROLL_RESERVE  = 30, // a reroll bot at level 5-6 keeps this much when buying units that only grow a trait
+	LOW_HP          = 50, // under this hp a bot spends everything
+	LOW_HP_STANDARD = 60, // the same for STANDARD from 4-1 on
 	REROLL_COST     = 2,
 	XP_COST         = 4,
 	MAX_BUY_PASSES  = 24,
@@ -153,7 +156,7 @@ int levelTarget(int style, int sr)
 {
 	switch (style) {
 	case BOT_REROLL:
-		return sr >= 62 ? 8 : (sr >= 52 ? 7 : (sr >= 42 ? 6 : (sr >= 25 ? 5 : 0)));
+		return sr >= 51 ? 8 : (sr >= 41 ? 7 : (sr >= 32 ? 6 : (sr >= 25 ? 5 : 0)));
 	case BOT_FAST8:
 		return sr >= 62 ? 9 : (sr >= 42 ? 8 : 0);
 	default:
@@ -173,7 +176,7 @@ int reserveFor(const Ctx* x)
 	}
 	switch (x->p->botStyle) {
 	case BOT_REROLL:
-		return x->p->level >= 5 ? INTEREST_CAP : interest;
+		return x->p->level >= 7 ? interest : (x->p->level >= 5 ? REROLL_RESERVE : interest);
 	case BOT_FAST8:
 		return x->p->level >= 8 ? 20 : INTEREST_CAP;
 	default:
@@ -241,8 +244,8 @@ int scoreType(const Ctx* x, int type, int* completes, int* pairs)
 	if (!useful) {
 		return -1;
 	}
-	// Reroll bots chase three-star cheap units until they level up.
-	if (p->botStyle == BOT_REROLL && p->level <= 6 && cost > 2 && !*completes && !fill) {
+	// Reroll bots chase three-star cheap units until level 6.
+	if (p->botStyle == BOT_REROLL && p->level <= 5 && cost > 2 && !*completes && !fill) {
 		return -1;
 	}
 	return score;
@@ -466,7 +469,7 @@ void botPlan(Game* g, int player)
 		x.counts[t] = 0;
 	}
 	Player* p = x.p;
-	x.allIn   = (p->hp < 40 || (p->botStyle == BOT_STANDARD && x.sr >= 41 && p->hp < 50)) ? 1 : 0;
+	x.allIn   = (p->hp < LOW_HP || (p->botStyle == BOT_STANDARD && x.sr >= 41 && p->hp < LOW_HP_STANDARD)) ? 1 : 0;
 	p->shopLocked = 0;
 
 	buyPass(&x);

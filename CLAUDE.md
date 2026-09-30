@@ -4,6 +4,8 @@ A TFT-style autobattler mod built on the Pikmin 2 decomp (projectPiki/pikmin2, U
 Olimar is the tactician: throwing a unit places it on the board and the whistle returns it to
 the bench. Pikmin 2's own enemies make up the first roster. Units from other games come later.
 
+Start with `docs/autobattler/PLAN.md`: the game rules, the architecture and the runbook.
+
 ## Rules
 
 - **Never commit game files.** `orig/`, `disc/`, and anything extracted or converted from a
@@ -18,9 +20,11 @@ the bench. Pikmin 2's own enemies make up the first roster. Units from other gam
 
 The modding build is `python configure.py --non-matching` then `python -m ninja`.
 
-- **Cloud sessions** have no `orig/GPVE01/sys/main.dol`, so the final link fails. Compiling
-  single files does not need it: `python -m ninja build/GPVE01/src/<path>.o` compile-checks a
-  change with the real Metrowerks compiler.
+- **Cloud sessions** have no `orig/GPVE01/sys/main.dol`. The build only writes its compile
+  rules after splitting that file, so `ninja` can't compile anything there. Use
+  `python tools/autobattler/mwcc_check.py [files]` instead: the same Metrowerks compiler and
+  flags, no disc needed (it downloads the compiler and, on Linux, wibo). Native tests:
+  `make -C tests/autobattler test`.
 - **The owner's PC** has the disc files and does the full build. Install by copying
   `build/GPVE01/main.dol` over `disc/sys/main.dol`, then boot `disc/sys/main.dol` in Dolphin.
 

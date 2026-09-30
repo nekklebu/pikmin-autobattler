@@ -2034,6 +2034,22 @@ config.libs = [
     #         Object(Matching, "folder/file.cpp"),
     #     ],
     # },
+    {
+        "lib": "autobattlerU",
+        "cflags": [*cflags_pikmin, "-lang=c++"],
+        "mw_version": "GC/2.6",
+        "host": True,
+        "objects": [
+            Object(Matching, "autobattler/ab_rng.cpp"),
+            Object(Matching, "autobattler/ab_hex.cpp"),
+            Object(Matching, "autobattler/ab_data.cpp"),
+            Object(Matching, "autobattler/ab_combat.cpp"),
+            Object(Matching, "autobattler/ab_traits.cpp"),
+            Object(Matching, "autobattler/ab_shop.cpp"),
+            Object(Matching, "autobattler/ab_bot.cpp"),
+            Object(Matching, "autobattler/ab_game.cpp"),
+        ],
+    },
 ]
 
 
@@ -2051,6 +2067,14 @@ def link_order_callback(module_id: int, objects: List[str]) -> List[str]:
             # Add new files here.
             # NB: any new files added here need to also be added to a library above
             # "folder/file.cpp",
+            "autobattler/ab_rng.cpp",
+            "autobattler/ab_hex.cpp",
+            "autobattler/ab_data.cpp",
+            "autobattler/ab_combat.cpp",
+            "autobattler/ab_traits.cpp",
+            "autobattler/ab_shop.cpp",
+            "autobattler/ab_bot.cpp",
+            "autobattler/ab_game.cpp",
         ]
     return objects
 

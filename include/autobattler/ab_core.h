@@ -283,6 +283,10 @@ int buyXp(Player* p); // pays 4 gold for 4 XP; 0 if it can't
 void addXp(Player* p, int xp);
 int boardCount(const Player* p);
 int roundIncome(const Player* p); // base + interest + streak bonus
+// Additions by ab_shop.cpp (the Player carries no round, so the early-round base income needs the stage):
+int baseIncome(int stage, int round);                        // 2 / 3 / 4 for 1-1 / 1-2 / 1-3, then 5
+int roundIncomeAt(const Player* p, int stage, int round);    // baseIncome + interest + streak bonus; roundIncome(p) is this at 2-1
+void playerReturnUnits(Player* p, Pool* pool);               // board, bench and shop copies back to the pool (elimination)
 
 // ---------------------------------------------------------------------------
 // ab_bot.cpp: AI players

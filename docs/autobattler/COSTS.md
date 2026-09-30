@@ -5,3 +5,6 @@ One line per workflow or agent run, so later plans can be priced from real numbe
 | Date | Run | Model | Agents | Tokens | Notes |
 | --- | --- | --- | --- | --- | --- |
 | 2026-09-30 | Phase 0 (main loop) | Sonnet | 0 | not measured | `test_hex` passes (7724 checks). `mwcc_check.py` fails: network policy denies `files.decomp.dev` (403), so the compiler can't be downloaded. Phase 1 runs `ab-core` with `{mwcc: false}`; compile checks are native only. |
+| 2026-09-30 | ab-map: researchers | Sonnet (Explore) | 4 | 807,434 | Enemies 279k, Sections and arenas 243k, Controls and HUD 168k, Infrastructure 117k. Wall time 3.3-8.2 min each, run in parallel. Run by hand with the Agent tool: this session has no workflow runner, so the scripts in `.claude/workflows/` were followed step by step. |
+| 2026-09-30 | ab-map: writer | Haiku | 1 | 104,936 | Wrote `engine_map.md` (557 lines) from the four notes. Most of the tokens went into reading and re-emitting ~540 lines of notes. |
+| 2026-09-30 | ab-core: modules | Sonnet | 3 | 375,338 | combat 158.5k (10.9 min), shop 102.2k (3.8 min), traits+data 114.6k (4.8 min). All passed first time, no fix agents. |

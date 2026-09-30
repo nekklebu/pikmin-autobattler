@@ -1,6 +1,6 @@
 # Roguelite mode (draft, not built)
 
-Direction from the owner: a single-player, stage-based roguelite against AI team comps, in the
+Direction from the owner: a single-player, act-based roguelite against AI team comps, in the
 spirit of Slay the Spire or a guild runner, instead of the 8-player TFT lobby that `PLAN.md`
 section 3 describes. This file records the design so far. Items marked **Assumption** are my
 reading of what was said and need the owner's yes or no. Items marked **Open** are undecided.
@@ -15,28 +15,45 @@ still implement the 8-player game. When this is approved it replaces `PLAN.md` s
 | --- | --- |
 | `ab_hex`, `ab_rng`, `ab_combat`, `ab_traits`, `ab_data` | Stay. Nothing in them knows about other players |
 | `ab_shop` | Stays. Buying, selling, star-ups, XP, levels and rerolls all still apply. Income rules change (below) |
-| `ab_game`, `ab_bot` | Replaced by a run layer: stages, nodes, enemy comps, lives, relics |
-| `sim` | Reworked: plays scripted or greedy runs and reports win rate per stage |
+| `ab_game`, `ab_bot` | Replaced by a run layer: acts, nodes, enemy comps, lives, relics |
+| `sim` | Reworked: plays scripted or greedy runs and reports win rate per act |
 | Self-play arena | Unaffected, as long as `selfplaySetup`, `AB_RESULT_FORMAT` and the combat API keep their signatures |
 
 ## Run shape
 
-- A run is a chain of **stages**. A stage is 5 or 6 **nodes**. Most nodes are combats. The rest are
-  events and encounters (a choice, a shop, a rest, a gamble, an elite fight, and a boss at the end).
-- **Lives: 2.** Losing a combat costs one life and the run continues to the next node. The run ends
-  when lives reach 0. **Assumption:** this means the second lost combat ends the run. If the owner
-  means "2 losses are survivable and the third ends it", lives start at 3.
-- **Consolation:** each lost combat grants a pick of one augment, a power boost or an income boost,
-  so a loss is a setback and not a spiral. **Open:** choose one of three, or a fixed reward per stage.
-- Winning a combat pays gold and sometimes an item or unit, as in the current PvE rule (2 gold plus a
-  random 1 or 2 cost unit when the bench has room).
-- The owner's unit cap by level (1-9) and the 9-slot bench carry over.
-- Stage count: **Open**. A first target is 5 stages (about 28 nodes), sized so a run takes 25 to 40
-  minutes. The stage-7 and 150-damage rules from the multiplayer game go away.
+Words used here:
 
-## Between stages: the shop
+- **Node:** one step on an act's map. A node is a combat, an elite combat, the boss, or a non-combat
+  encounter (a choice, a shop, a rest, a gamble).
+- **Act:** a chain of 9 or 10 nodes ending in a boss. 5 or 6 of the nodes are combats (the boss counts as
+  the last of them) and the rest are encounters.
+- **Run:** a sequence of acts. The first target is 2 acts (about 18 to 20 nodes). 3 acts is the goal.
+  Act 3 is the longest lever for difficulty, so build the act structure to take a third one.
+- The earlier draft used "stage" for this. In the code `Game::stage` means a multiplayer round group
+  and goes away with the multiplayer game.
 
-- A menu-style shop between stages offers **units and relics**, with a reroll that costs gold.
+**Lives and losing.** The run starts with **2 lives**. The second lost combat ends the run.
+
+- Losing a combat costs one life and you **fight the same combat again**, not the next one. Between
+  the loss and the retry you get:
+  - the **on-loss boost** (a pick of one augment, power boost or income boost),
+  - **another round of income**, and
+  - **another visit to the shop**, with the usual reroll, so you can rebuild against what just beat you.
+- The retry faces the **same enemy comp**, with the same positions, so what you learned from the loss
+  is usable. Losing the retry costs the second life and ends the run.
+- This applies to every combat, bosses included. The boost is per loss, so a run that loses once
+  carries one boost.
+- **Assumption:** the income on a retry is a normal post-combat payout. **Open:** whether the retry
+  payout should be smaller or the boost should scale with how badly you lost.
+- **Consolation pick:** **Open**, choose one of three or a fixed reward per act.
+
+**Rewards.** Winning a combat pays gold and sometimes an item or unit, as in the current PvE rule
+(2 gold plus a random 1 or 2 cost unit when the bench has room). The level cap on units (1-9) and the
+9-slot bench carry over.
+
+## Between nodes: the shop
+
+- A menu-style shop, between acts and at shop nodes (and before a retry), offers **units and relics**, with a reroll that costs gold.
 - Relics are run-long passives (for example "+10% attack for Chompers", "first cast starts at full
   mana", "gain 1 gold per win"). Units are bought exactly as today.
 - Post-round income is a tuning knob. The owner trusts me to balance it. Starting point: a flat
@@ -50,12 +67,12 @@ My recommendation is a hybrid of hand-authored and generated, because each alone
 Pure hand-authoring is slow to write and to rebalance. Pure generation produces comps the player
 cannot read.
 
-- **Templates, hand-authored.** Each stage has a list of archetype templates: "Grub-dog rush",
+- **Templates, hand-authored.** Each act has a list of archetype templates: "Grub-dog rush",
   "Dweevil bombers behind a tank", "Sniper line". A template names roles and slots (front, mid,
   back), a trait theme, and which units fit each slot.
-- **Power budget, generated.** A stage's budget is a number of "power points" per combat,
+- **Power budget, generated.** An act's budget is a number of "power points" per combat,
   computed from unit cost and stars. The generator fills a template's slots until the budget is
-  spent. This is what makes stage 3 combat 4 harder than combat 1 without hand-tuning 30 comps.
+  spent. This is what makes act 3 combat 4 harder than combat 1 without hand-tuning 30 comps.
 - **Positioning variance.** The generator jitters each unit within its slot (same row, a few
   columns) from the run's seed. The same template looks slightly different each run but stays legible.
 - **Elites and bosses.** Hand-authored one-offs with their own rules, for example a boss with a
@@ -78,12 +95,12 @@ My recommendation is a **per-run pool with no opponents drawing from it.**
 
 ## Code impact
 
-- `ab_game.cpp`: a `Run` struct (stage, node, lives, gold, relics, the seed) replacing `Game`.
-  Functions for starting a run, generating a stage's nodes, resolving a combat and its rewards, and
+- `ab_game.cpp`: a `Run` struct (act, node, lives, gold, relics, the seed) replacing `Game`.
+  Functions for starting a run, generating an act's nodes, resolving a combat and its rewards, and
   the shop and relic menus. Enemy comp generation lives here or in a new `ab_enemy.cpp`.
 - `ab_data.cpp`: gains a relic table and the enemy template table. The unit and trait tables stay.
 - `ab_bot.cpp`: mostly goes away. A small greedy player remains, used only by `sim` to play runs.
-- `sim.cpp`: `sim [runs] [seed]` reports clear rate, death stage histogram, and win rate per
+- `sim.cpp`: `sim [runs] [seed]` reports clear rate, death-act-and-node histogram, and win rate per
   node type, replacing the 8-bot report. The unit and trait checks stay: no unit on more than 60%
   of winning boards, traits active and useful in their intended band.
 - `selfplaySetup` and `AB_RESULT_FORMAT` keep their signatures, so the arena and the PC checklist
@@ -91,7 +108,7 @@ My recommendation is a **per-run pool with no opponents drawing from it.**
 
 ## Balance targets (draft, replace the multiplayer list when approved)
 
-- A greedy player clears stage 1 nearly always, and clears the whole run 10 to 20% of the time. A
+- A greedy player clears act 1 nearly always, and clears the whole run 10 to 20% of the time. A
   good scripted player clears it 50 to 70% of the time.
 - A combat lasts 12 to 25 seconds on average, under 5% draws (unchanged).
 - No unit appears on more than 60% of winning final boards, and each trait that is active on a final
@@ -100,9 +117,18 @@ My recommendation is a **per-run pool with no opponents drawing from it.**
 - Each relic changes the clear rate of a fixed scripted run by a small, measurable amount. No relic is
   mandatory.
 
-## Decisions needed from the owner
+## Decisions
 
-1. Lives: is 2 lives "the second loss ends the run"? (assumed) or "a third loss ends it"?
-2. Enemy comps: hybrid templates plus a power budget, as above?
-3. Pool: per-run, enemies never draw from it, as above?
-4. Stage and node counts: 5 stages of 5 to 6 nodes as a first target?
+Settled by the owner:
+
+1. Lives: 2. The second lost combat ends the run.
+2. A lost combat is fought again, with the loss boost and another income and shop phase first.
+3. Enemy comps: hybrid templates plus a power budget.
+4. Pool: per-run, enemies never draw from it.
+5. Shape: acts of 9 or 10 nodes, 5 or 6 of them combats, ending in a boss. 2 acts first, 3 acts ideal.
+
+Still open (small, can be tuned later):
+
+- Consolation pick: choose one of three, or fixed per act?
+- Retry payout: full, or reduced?
+- Which non-combat encounters exist in the first build (suggest: shop, rest, relic choice, gamble)?

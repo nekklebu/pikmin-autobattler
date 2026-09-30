@@ -325,6 +325,19 @@ struct Game {
 	signed char ghost[MAX_PLAYERS];    // 1 when the opponent is a ghost copy (odd player count)
 	signed char placement[MAX_PLAYERS]; // finishing place, 0 while alive
 	int roundCount;
+	// Additions by ab_game.cpp, appended after the original fields: state carried
+	// between gameStartCombats and gameFinishCombats, and the pairing history.
+	unsigned int seed;                  // the game seed, mixed into every combat seed
+	int shownPlayer;                    // the player whose combat the engine steps, NONE when headless
+	signed char lastOpponent[MAX_PLAYERS]; // last round's opponent, NONE after a PvE round
+	signed char outcome[MAX_PLAYERS];   // this round's RoundOutcome, NONE for players not in it
+	int damage[MAX_PLAYERS];            // PvP hp this player loses this round (decided when the combat ends)
+};
+
+enum RoundOutcome {
+	OUTCOME_LOSS,
+	OUTCOME_WIN,
+	OUTCOME_DRAW,
 };
 
 // Humans take player slots 0..humans-1; the rest are bots with mixed styles.
@@ -336,6 +349,18 @@ void gameBeginPlanning(Game* g); // income, shop refresh, bots plan
 void gameStartCombats(Game* g, int shownPlayer, Combat* shown);
 void gameFinishCombats(Game* g, const Combat* shown); // damage, streaks, eliminations, next round
 int gameOver(const Game* g);
+// Additions by ab_game.cpp:
+// Puts one unit on the first free bench slot and merges triples. The copy must
+// already have left the pool. Returns 0 when the bench is full.
+int playerGiveUnit(Player* p, int type);
+
+// Self-play presets for the in-game arena and `sim fight`. Each preset is a
+// fixed board per side built from defaultData(), traits applied, nothing stepped.
+int selfplayPresetCount();
+void selfplaySetup(Combat* c, const Data* data, int preset, unsigned int seed);
+// One line per finished preset. alive0/alive1 count survivors per side and
+// hp0/hp1 sum the hp of those survivors; ticks is Combat::tick.
+#define AB_RESULT_FORMAT "AB RESULT preset=%d seed=%u winner=%d ticks=%d alive0=%d alive1=%d hp0=%d hp1=%d\n"
 
 } // namespace ab
 

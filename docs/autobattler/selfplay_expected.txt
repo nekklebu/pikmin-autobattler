@@ -1,0 +1,6 @@
+AB RESULT preset=0 seed=1 winner=0 ticks=320 alive0=2 alive1=0 hp0=683 hp1=0
+AB RESULT preset=1 seed=1 winner=1 ticks=925 alive0=0 alive1=1 hp0=0 hp1=154
+AB RESULT preset=2 seed=1 winner=0 ticks=577 alive0=2 alive1=0 hp0=449 hp1=0
+AB RESULT preset=3 seed=1 winner=0 ticks=842 alive0=2 alive1=0 hp0=660 hp1=0
+AB RESULT preset=4 seed=1 winner=0 ticks=375 alive0=2 alive1=0 hp0=1212 hp1=0
+AB RESULT preset=5 seed=1 winner=0 ticks=289 alive0=5 alive1=0 hp0=3302 hp1=0

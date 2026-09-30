@@ -43,23 +43,40 @@ Words used here:
   is usable. Losing the retry costs the second life and ends the run.
 - This applies to every combat, bosses included. The boost is per loss, so a run that loses once
   carries one boost.
-- **Assumption:** the income on a retry is a normal post-combat payout. **Open:** whether the retry
-  payout should be smaller or the boost should scale with how badly you lost.
-- **Consolation pick:** **Open**, choose one of three or a fixed reward per act.
+- The income on a retry is the full normal post-combat payout.
+- **Consolation pick:** choose one of three offered boosts (augment, power boost or income boost).
 
 **Rewards.** Winning a combat pays gold and sometimes an item or unit, as in the current PvE rule
 (2 gold plus a random 1 or 2 cost unit when the bench has room). The level cap on units (1-9) and the
 9-slot bench carry over.
 
-## Between nodes: the shop
+## The shop phase
 
-- A menu-style shop, between acts and at shop nodes (and before a retry), offers **units and relics**, with a reroll that costs gold.
-- Relics are run-long passives (for example "+10% attack for Chompers", "first cast starts at full
-  mana", "gain 1 gold per win"). Units are bought exactly as today.
-- Post-round income is a tuning knob. The owner trusts me to balance it. Starting point: a flat
-  base per combat won, interest kept (1 per 10 gold, max 5) so saving still matters, no streak bonus
-  (there is no lobby to race).
-- A reroll costs 2 gold as now. Relic rerolls can cost more. **Open.**
+- **A shop follows every combat**, won or lost, so it is a phase of the run and not a node type. After
+  a loss it comes before the retry. The act's node count is unchanged: a 9 or 10 node act has 5 or 6
+  combats and 4 or 5 encounters, and every combat is followed by a shop.
+- The shop is menu-style and offers **units and relics**, with a reroll that costs gold.
+- Units are bought exactly as today. Relics are run-long passives (for example "+10% attack for
+  Chompers", "first cast starts at full mana", "gain 1 gold per win").
+- Post-combat income is a tuning knob. The owner trusts me to balance it. Starting point: a flat base
+  per combat won, interest kept (1 per 10 gold, max 5) so saving still matters, no streak bonus (there
+  is no lobby to race). A retry pays the same.
+- A unit reroll costs 2 gold as now. Relic rerolls can cost more. **Open**, tune in the sim.
+- "Choose one of three" is the house style for every reward: consolation boosts, relic rewards, unit
+  gifts and elite rewards all offer three options and take one.
+
+## Encounters (non-combat nodes)
+
+There is no rest node. Units keep no HP between fights, so a rest has nothing to restore, and the
+shop after every combat already covers "spend to get stronger". Candidates for the 4 or 5
+non-combat nodes of an act, all choose-one-of-three where a choice applies:
+
+- **Relic choice:** pick one of three relics.
+- **Unit gift:** pick one of three units, placed on the bench.
+- **Training:** pick one of your units and give it a permanent small bonus or half a star.
+- **Gamble:** risk gold for a larger reward, or take a safe smaller reward.
+- **Elite combat:** a harder combat with a better reward (counts as one of the 5 or 6 combats).
+- **Open:** whether the first build needs all of these. A minimum is relic choice, unit gift and gamble.
 
 ## Enemy comps
 
@@ -126,9 +143,11 @@ Settled by the owner:
 3. Enemy comps: hybrid templates plus a power budget.
 4. Pool: per-run, enemies never draw from it.
 5. Shape: acts of 9 or 10 nodes, 5 or 6 of them combats, ending in a boss. 2 acts first, 3 acts ideal.
+6. The consolation pick is choose one of three.
+7. A retry pays the full income.
+8. A shop follows every combat.
 
 Still open (small, can be tuned later):
 
-- Consolation pick: choose one of three, or fixed per act?
-- Retry payout: full, or reduced?
-- Which non-combat encounters exist in the first build (suggest: shop, rest, relic choice, gamble)?
+- Which non-combat encounters exist in the first build, and what a "rest" would do if it comes back.
+- Relic reroll cost.

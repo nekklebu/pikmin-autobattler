@@ -60,3 +60,11 @@ compile_commands.json
 !orig/*/.gitkeep
 # Extracted game files from the user's own disc: never committed
 /disc/
+
+# autobattler native test binaries
+/tests/autobattler/test_hex
+/tests/autobattler/test_combat
+/tests/autobattler/test_shop
+/tests/autobattler/test_traits
+/tests/autobattler/test_game
+/tests/autobattler/sim

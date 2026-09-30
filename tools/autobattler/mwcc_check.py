@@ -7,6 +7,13 @@ The normal build only writes its compile rules after splitting the original
 main.dol, which cloud sessions don't have. This runs the same compiler with
 the flags configure.py gives the autobattlerU library and writes objects to
 build/mwcc_check/. On Linux the Windows compiler runs through wibo.
+
+AB_SELFPLAY is always defined, as `configure.py --ab-selfplay` does, so the
+self-play arena (src/autobattler/game/) and the #ifdef AB_SELFPLAY hooks in
+game files are checked too, for example:
+
+    python tools/autobattler/mwcc_check.py src/sysGCU/gameflow.cpp \
+        src/plugProjectKandoU/vsGameSection.cpp src/plugProjectYamashitaU/generalEnemyMgr.cpp
 """
 import os, pathlib, platform, re, stat, subprocess, sys
 
@@ -20,6 +27,7 @@ FLAGS = [
     "-RTTI", "off", "-fp_contract", "on", "-str", "reuse", "-multibyte",
     "-i", "include", "-i", "include/stl", "-DVERSION_GPVE01",
     "-use_lmw_stmw", "on", "-str", "reuse,readonly", "-common", "on", "-lang=c++",
+    "-DAB_SELFPLAY",
 ]
 
 

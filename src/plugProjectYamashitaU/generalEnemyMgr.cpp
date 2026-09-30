@@ -73,6 +73,9 @@
 #include "Game/MapMgr.h"
 #include "Game/Interaction.h"
 #include "LoadResource.h"
+#ifdef AB_SELFPLAY
+#include "autobattler/game/abArena.h"
+#endif
 
 static const char matchText[] = "enemyBase";
 
@@ -750,6 +753,9 @@ EnemyMgrBase* GeneralEnemyMgr::getIEnemyMgrBase(int enemyID)
  */
 void GeneralEnemyMgr::allocateEnemys(u8 viewNum, int heapSize)
 {
+#ifdef AB_SELFPLAY
+	heapSize = ab::arenaPrepareEnemies(this, heapSize); // the arena's enemy types and a larger heap
+#endif
 	if (heapSize < 0) {
 		mHeapSize = ENEMY_HEAP_SIZE_STORY;
 		if (gameSystem) {
@@ -796,6 +802,9 @@ void GeneralEnemyMgr::allocateEnemys(u8 viewNum, int heapSize)
 	delete resourceNode;
 
 	gParmArc = nullptr;
+#ifdef AB_SELFPLAY
+	ab::arenaEnemiesAllocated(this); // logs the heap use, gives the unused part back
+#endif
 	sys->heapStatusEnd("enemyHeap");
 }
 

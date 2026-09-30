@@ -30,6 +30,9 @@
 #include "utilityU.h"
 #include "VsOtakaraName.h"
 #include "nans.h"
+#ifdef AB_SELFPLAY
+#include "autobattler/game/abArena.h"
+#endif
 
 namespace Game {
 namespace VsGame {
@@ -47,7 +50,11 @@ void FSM::init(VsGameSection* section)
 	registerState(new TitleState);
 	registerState(new LoadState);
 	registerState(new GameState);
+#ifdef AB_SELFPLAY
+	registerState(ab::arenaCreateState()); // the self-play arena takes the VGS_VS slot, which the stock game never enters
+#else
 	registerState(new VSState);
+#endif
 	registerState(new ResultState);
 }
 
@@ -208,7 +215,11 @@ void VsGameSection::onInit()
 		mFsm->start(this, VsGame::VGS_Load, &load);
 	} else {
 #endif
+#ifdef AB_SELFPLAY
+		ab::arenaBoot(this); // picks the stage and starts in VGS_Load, skipping VGS_Title
+#else
 		mFsm->start(this, VsGame::VGS_Title, nullptr);
+#endif
 #if defined(VERSION_JP)
 	}
 #endif

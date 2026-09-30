@@ -118,12 +118,20 @@ parser.add_argument(
     help="builds equivalent (but non-matching) or modded objects",
 )
 parser.add_argument(
+    "--ab-selfplay",
+    dest="ab_selfplay",
+    action="store_true",
+    help="autobattler: boot straight into the self-play arena (needs --non-matching)",
+)
+parser.add_argument(
     "--no-progress",
     dest="progress",
     action="store_false",
     help="disable progress calculation",
 )
 args = parser.parse_args()
+if args.ab_selfplay and not args.non_matching:
+    parser.error("--ab-selfplay needs --non-matching")
 
 config = ProjectConfig()
 config.version = str(args.version)
@@ -227,6 +235,11 @@ cflags_pikmin = [
     "-str reuse,readonly",
     "-common on",
 ]
+
+# Autobattler self-play arena (--ab-selfplay): the define goes to the autobattlerU
+# library and to the game files that hold its hooks; without the option both are empty.
+ab_selfplay_cflags = ["-DAB_SELFPLAY"] if args.ab_selfplay else []
+ab_selfplay_objects = ["autobattler/game/abArena.cpp"] if args.ab_selfplay else []
 
 config.linker_version = "GC/2.6"
 
@@ -1127,7 +1140,7 @@ config.libs = [
             Object(Matching, "plugProjectYamashitaU/pelplant.cpp"),
             Object(Matching, "plugProjectYamashitaU/pelplantState.cpp"),
             Object(Matching, "plugProjectYamashitaU/enemyInteractBattle.cpp"),
-            Object(Matching, "plugProjectYamashitaU/generalEnemyMgr.cpp"),
+            Object(Matching, "plugProjectYamashitaU/generalEnemyMgr.cpp", extra_cflags=ab_selfplay_cflags),
             Object(Matching, "plugProjectYamashitaU/kochappyAnimator.cpp"),
             Object(Matching, "plugProjectYamashitaU/kochappy.cpp"),
             Object(Matching, "plugProjectYamashitaU/kochappyState.cpp"),
@@ -1232,7 +1245,7 @@ config.libs = [
             Object(Matching, "plugProjectKandoU/gameSystem.cpp"),
             Object(Matching, "plugProjectKandoU/aiConstants.cpp"),
             Object(Matching, "plugProjectKandoU/gameMapParts.cpp"),
-            Object(Matching, "plugProjectKandoU/vsGameSection.cpp"),
+            Object(Matching, "plugProjectKandoU/vsGameSection.cpp", extra_cflags=ab_selfplay_cflags),
             Object(Matching, "plugProjectKandoU/gamePlatMgr.cpp"),
             Object(Matching, "plugProjectKandoU/itemGate.cpp"),
             Object(Matching, "plugProjectKandoU/itemMgr.cpp"),
@@ -1930,7 +1943,7 @@ config.libs = [
         "objects": [
             Object(Matching, "sysGCU/system.cpp"),
             Object(Matching, "sysGCU/section.cpp"),
-            Object(Matching, "sysGCU/gameflow.cpp"),
+            Object(Matching, "sysGCU/gameflow.cpp", extra_cflags=ab_selfplay_cflags),
             Object(Matching, "sysGCU/menuSection.cpp"),
             Object(Matching, "sysGCU/dvdThread.cpp"),
             Object(Matching, "sysGCU/appThread.cpp"),
@@ -2036,7 +2049,7 @@ config.libs = [
     # },
     {
         "lib": "autobattlerU",
-        "cflags": [*cflags_pikmin, "-lang=c++"],
+        "cflags": [*cflags_pikmin, "-lang=c++", *ab_selfplay_cflags],
         "mw_version": "GC/2.6",
         "host": True,
         "objects": [
@@ -2048,6 +2061,7 @@ config.libs = [
             Object(Matching, "autobattler/ab_shop.cpp"),
             Object(Matching, "autobattler/ab_bot.cpp"),
             Object(Matching, "autobattler/ab_game.cpp"),
+            *[Object(Matching, path) for path in ab_selfplay_objects],
         ],
     },
 ]
@@ -2075,6 +2089,7 @@ def link_order_callback(module_id: int, objects: List[str]) -> List[str]:
             "autobattler/ab_shop.cpp",
             "autobattler/ab_bot.cpp",
             "autobattler/ab_game.cpp",
+            *ab_selfplay_objects,
         ]
     return objects
 

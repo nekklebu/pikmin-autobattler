@@ -148,6 +148,10 @@ SectionInfo* GameFlow::getSectionInfo(int id)
 ISection* GameFlow::createSection(JKRHeap* heap)
 {
 	ISection* section;
+#ifdef AB_SELFPLAY
+	// Autobattler self-play: skip the title, every section after the boot logos is the VS arena.
+	mActiveSectionFlag = SN_VSGame;
+#endif
 	switch (mActiveSectionFlag) {
 	case SN_Demo:
 		section = new Demo::Section(heap);

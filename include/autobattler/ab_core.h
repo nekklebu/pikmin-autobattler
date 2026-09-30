@@ -288,71 +288,319 @@ int baseIncome(int stage, int round);                        // 2 / 3 / 4 for 1-
 int roundIncomeAt(const Player* p, int stage, int round);    // baseIncome + interest + streak bonus; roundIncome(p) is this at 2-1
 void playerReturnUnits(Player* p, Pool* pool);               // board, bench and shop copies back to the pool (elimination)
 
+
 // ---------------------------------------------------------------------------
-// ab_bot.cpp: AI players
+// Roguelite run layer (docs/autobattler/ROGUELITE.md). It replaces the
+// multiplayer Game: the tables live in ab_data.cpp, the run in ab_game.cpp, the
+// test players in ab_bot.cpp. The player is always side 0, the enemy side 1.
 // ---------------------------------------------------------------------------
 
-enum BotStyle {
-	BOT_STANDARD, // levels on curve, keeps interest, builds its strongest traits
-	BOT_REROLL,   // rolls at level 5-6 for three-star 1 and 2 costs
-	BOT_FAST8,    // saves, rushes level 8, buys 4 and 5 costs
+enum BotStyle { // kept because playerInit still takes a style; the run layer doesn't use it
+	BOT_STANDARD,
+	BOT_REROLL,
+	BOT_FAST8,
 	BOT_STYLE_COUNT,
 };
 
-struct Game;
-void botPlan(Game* g, int player); // one whole planning phase: buy, sell, level, place
+enum {
+	MAX_ACTS        = 3,
+	MAX_NODES       = 12, // an act has 9 or 10
+	MAX_RELICS      = 16,
+	MAX_AUGMENTS    = 8,
+	MAX_CHOICES     = 3,
+	RELIC_OFFERS    = 2, // relics for sale in each shop phase
+	MAX_ENEMY_UNITS = 9,
 
-// ---------------------------------------------------------------------------
-// ab_game.cpp: rounds, pairings, damage, elimination
-// ---------------------------------------------------------------------------
-
-enum Phase {
-	PHASE_PLANNING,
-	PHASE_COMBAT,
-	PHASE_GAMEOVER,
+	MAX_TEMPLATE_SLOTS = 9,
+	SLOT_CANDIDATES    = 6,
 };
 
-struct Game {
+// --- Relics and augments (ab_data.cpp) --------------------------------------
+
+enum EconKind {
+	ECON_NONE,
+	ECON_GOLD_PER_WIN,     // +value gold for every combat won
+	ECON_REROLL_DISCOUNT,  // a unit reroll costs value less (never under 1)
+	ECON_INTEREST_CAP,     // the interest cap rises by value
+	ECON_XP_PER_COMBAT,    // +value free XP after every combat
+	ECON_COUNT,
+};
+
+// A run-long passive. Relics and augments share this shape. The combat part
+// reuses BonusKind and is applied once, after the traits, to the player's side.
+struct PerkDef {
+	const char* name;
+	unsigned char bonus;    // BonusKind, BONUS_NONE when the perk is economy only
+	unsigned char trait;    // only units with this trait get it, TRAIT_NONE: every unit
+	unsigned char element;  // for BONUS_RESIST_ELEM
+	short value;            // bonus value, as in TraitDef::values
+	unsigned char econ;     // EconKind
+	short econValue;
+	short instantGold;      // paid once, when taken
+	short instantXp;        // likewise
+	unsigned char price;    // gold in the shop (relics), 0 for augments
+	const char* text;       // one line for the menu
+};
+
+// --- Enemy templates (ab_data.cpp) ------------------------------------------
+
+enum CombatKind {
+	COMBAT_NORMAL,
+	COMBAT_ELITE,
+	COMBAT_BOSS,
+};
+
+enum SlotRole {
+	SLOT_FRONT, // own row 3
+	SLOT_MID,   // own row 2
+	SLOT_BACK,  // own row 1
+};
+
+struct TemplateSlot {
+	unsigned char role;  // SlotRole
+	unsigned char col;   // base column 0-6, jittered by one column in either direction
+	unsigned char fixed; // 1: always present (the boss), as candidates[0] at `stars`
+	unsigned char stars; // for a fixed slot
+	unsigned char count; // candidates in use
+	short candidates[SLOT_CANDIDATES]; // enemyIds (Pikmin 2 EEnemyTypeID), any cost
+};
+
+// A rule the enemy side plays when the fight starts, built from an ability kind:
+// ABIL_SHIELD shields every enemy (pct of its max hp, for `ticks`), ABIL_STUN
+// stuns the `count` foremost player units for `ticks`, ABIL_BURN burns every player
+// unit for pct of its max hp over `ticks`. bossMana: the fixed unit starts with full
+// mana, so its first cast comes at once.
+struct EnemyRule {
+	unsigned char kind; // AbilityKind, ABIL_NONE for no rule
+	short pct;
+	short ticks;
+	unsigned char count;
+	unsigned char bossMana;
+};
+
+struct EnemyTemplate {
+	const char* name;
+	unsigned char act;   // 0-2: the act it appears in
+	unsigned char kind;  // CombatKind
+	unsigned char theme; // trait the comp is built around
+	unsigned char slotCount;
+	TemplateSlot slots[MAX_TEMPLATE_SLOTS]; // in filling order: the first slots are kept when the budget is small
+	EnemyRule rule;
+};
+
+// Numbers the run is tuned with.
+struct ActTuning {
+	short income;           // flat gold paid after every combat
+	short budgetBase;       // power points of the act's first combat
+	short budgetStep;       // added for every later combat of the act
+	unsigned char maxUnits; // enemy unit cap
+};
+
+struct RunTuning {
+	short startGold;
+	unsigned char startLevel;
+	unsigned char lives;
+	short winGold;          // extra gold for a win (the old PvE reward)
+	short freeXp;           // XP after every combat
+	short eliteBudgetPct;   // budget of an elite, percent of the normal one
+	short bossBudgetPct;
+	short unitSharePct;     // one unit may cost at most this percent of the budget
+	short relicRerollCost;
+	short relicChoiceGold;  // paid instead when every relic is owned
+	ActTuning acts[MAX_ACTS];
+};
+
+struct RunData {
+	const PerkDef* relics;
+	int relicCount;
+	const PerkDef* augments;
+	int augmentCount;
+	const EnemyTemplate* templates;
+	int templateCount;
+	const RunTuning* tuning;
+};
+
+const RunData* defaultRunData();
+
+// --- The run (ab_game.cpp) --------------------------------------------------
+
+enum NodeKind {
+	NODE_COMBAT,
+	NODE_ELITE,
+	NODE_BOSS,    // the last node of every act
+	NODE_RELIC,   // pick one of three relics
+	NODE_GIFT,    // pick one of three units
+	NODE_GAMBLE,  // risk gold for a bigger reward, or take a safe smaller one
+	NODE_TRAINING, // pick one of three traits, its units get a permanent bonus
+	NODE_KIND_COUNT,
+};
+
+struct Node {
+	unsigned char kind;   // NodeKind
+	unsigned char combat; // for combats: the ordinal among the act's combats (0..), else 0
+};
+
+enum RunPhase {
+	RUN_NODE_PENDING, // standing at runCurrentNode, not entered yet; arrange the board freely
+	RUN_SHOP,         // shop phase: after every combat, and once at the start
+	RUN_CHOICE,       // a choose-one-of-three is open in Run::choice
+	RUN_COMBAT,       // a combat node was entered: runStartCombat, step it, runFinishCombat
+	RUN_WON,
+	RUN_LOST,
+};
+
+enum ChoiceKind {
+	CHOICE_NONE,
+	CHOICE_RELIC,    // id = relic index
+	CHOICE_UNIT,     // id = unit type
+	CHOICE_AUGMENT,  // id = augment index
+	CHOICE_TRAINING, // id = trait
+	CHOICE_GAMBLE,   // id = GambleOption, price = the gold it stakes
+};
+
+enum ChoiceSource {
+	FROM_NODE, // an encounter: the run goes back to NODE_PENDING
+	FROM_WIN,  // a reward after a won combat: the shop follows
+	FROM_LOSS, // the consolation pick after a lost combat: the shop follows
+};
+
+enum GambleOption {
+	GAMBLE_SAFE,    // a small sure gain
+	GAMBLE_RISK,    // stake gold, win a bigger sum or lose the stake
+	GAMBLE_JACKPOT, // stake more gold for a chance at a relic
+};
+
+struct Choice {
+	unsigned char kind;   // ChoiceKind
+	unsigned char source; // ChoiceSource
+	unsigned char count;  // options in use, at most MAX_CHOICES
+	short id[MAX_CHOICES];
+	short price[MAX_CHOICES]; // gold staked or needed, 0 for most
+};
+
+struct EnemyUnit {
+	signed char type;
+	unsigned char stars;
+	signed char hex;  // on the enemy's own board like a player's: row 3 is the front; combat hex = hexMirror(hex)
+	unsigned char boss; // the fixed unit of a boss template
+};
+
+// What the enemy side of one combat looks like. Identical for every attempt.
+struct EnemyComp {
+	int templateIndex; // into RunData::templates
+	int kind;          // CombatKind
+	int budget;        // power points it was allowed
+	int points;        // power points it spent
+	int count;
+	EnemyUnit units[MAX_ENEMY_UNITS];
+	EnemyRule rule;
+};
+
+struct RunStats {
+	int combats; // fought, retries included
+	int wins;
+	int losses;
+	int draws;   // counted in losses too
+	long ticks;  // summed over all combats
+};
+
+struct Run {
 	const Data* data;
-	Player players[MAX_PLAYERS];
-	int playerCount;
-	Pool pool;
-	Rng rng;
-	int stage; // TFT-style stage-round, starting at 1-1
-	int round;
-	int phase;
-	signed char opponent[MAX_PLAYERS]; // this round's opponent, NONE in a PvE round
-	signed char ghost[MAX_PLAYERS];    // 1 when the opponent is a ghost copy (odd player count)
-	signed char placement[MAX_PLAYERS]; // finishing place, 0 while alive
-	int roundCount;
-	// Additions by ab_game.cpp, appended after the original fields: state carried
-	// between gameStartCombats and gameFinishCombats, and the pairing history.
-	unsigned int seed;                  // the game seed, mixed into every combat seed
-	int shownPlayer;                    // the player whose combat the engine steps, NONE when headless
-	signed char lastOpponent[MAX_PLAYERS]; // last round's opponent, NONE after a PvE round
-	signed char outcome[MAX_PLAYERS];   // this round's RoundOutcome, NONE for players not in it
-	int damage[MAX_PLAYERS];            // PvP hp this player loses this round (decided when the combat ends)
+	const RunData* rdata;
+	unsigned int seed;
+	Rng rng;            // everything random that isn't a combat or an enemy
+	int actCount;       // 2 or 3
+	int act;            // 0-based
+	int node;           // the node to play next; == nodeCount once the boss is down
+	int nodeCount;
+	Node nodes[MAX_NODES];
+	int actDone;        // the boss is down and the act changes when the shop is left
+	int lives;
+	int attempt;        // losses at the current node, 0 on the first try
+	int phase;          // RunPhase
+	Player player;      // gold, level, xp, board and bench; hp and streak are unused
+	Pool pool;          // per run; enemies never draw from it
+	short relics[MAX_RELICS];
+	int relicCount;
+	short augments[MAX_AUGMENTS];
+	int augmentCount;
+	unsigned char trained[MAX_TRAITS]; // training levels per trait
+	Choice choice;
+	signed char relicOffer[RELIC_OFFERS]; // relic index for sale or NONE
+	EnemyComp enemy;    // the combat entered (valid in RUN_COMBAT)
+	RunStats stats;
+	// The last finished combat and payout, for results screens and the sim.
+	int lastWinner;     // NONE before the first combat, else 0, 1 or 2
+	int lastTicks;
+	int lastKind;       // CombatKind
+	int lastAct;
+	int lastNode;
+	int lastIncome;     // gold paid after it, interest included
+	int lastInterest;
+	int lastGamble;     // 1 won, 0 lost, NONE when no gamble has been played
 };
 
-enum RoundOutcome {
-	OUTCOME_LOSS,
-	OUTCOME_WIN,
-	OUTCOME_DRAW,
-};
+// Builds the node list of an act from the run seed alone: 9 or 10 nodes, 5 or 6
+// combats with the boss last, the rest encounters. Returns the node count.
+int actMapGenerate(unsigned int seed, int act, Node out[MAX_NODES]);
+// The enemy side of the combat at (act, node). Depends on the seed, act, node
+// and kind only, never on the attempt.
+void enemyGenerate(const Data* data, const RunData* rdata, unsigned int seed, int act, int node, int kind, EnemyComp* out);
+int unitPoints(int cost, int stars); // the power points a unit is worth to the budget
+int enemyBudget(const RunData* rdata, int act, int combat, int kind);
 
-// Humans take player slots 0..humans-1; the rest are bots with mixed styles.
-void gameInit(Game* g, const Data* data, unsigned int seed, int players, int humans);
-int isPveRound(int stage, int round);
-void gameBeginPlanning(Game* g); // income, shop refresh, bots plan
-// Pairs players and plays every combat. The combat for `shownPlayer` (NONE for
-// all headless) is only set up in `shown`, for the engine to step and draw.
-void gameStartCombats(Game* g, int shownPlayer, Combat* shown);
-void gameFinishCombats(Game* g, const Combat* shown); // damage, streaks, eliminations, next round
-int gameOver(const Game* g);
-// Additions by ab_game.cpp:
+// actCount 2 or 3. Leaves the run in the start shop (RUN_SHOP) with the free 1-cost unit on the bench.
+void runStart(Run* r, const Data* data, unsigned int seed, int actCount);
+const Node* runCurrentNode(const Run* r); // 0 when the run is over or the act is done
+int runPreviewEnemy(const Run* r, EnemyComp* out); // the comp of the current combat node; 0 for an encounter
+int runEnterNode(Run* r);                 // RUN_NODE_PENDING only: a combat goes to RUN_COMBAT, an encounter opens a choice
+int runChoose(Run* r, int index);         // RUN_CHOICE only; 0 if the option can't be taken
+unsigned int runCombatSeed(const Run* r); // mixes seed, act, node and attempt
+// Sets `c` up for the current combat: board, enemy comp, traits, relics, augments and the enemy rule.
+int runStartCombat(Run* r, Combat* c);
+// Applies the result: income, rewards, lives, then the next phase. A combat that
+// the engine didn't finish is run to its end on a copy first.
+void runFinishCombat(Run* r, const Combat* done);
+int runResolveCombat(Run* r); // headless: start, run to the end, finish; returns the winner
+
+// Shop phase. The shop follows every combat, won or lost. Board and bench moves
+// (unitMove) are free in every phase but RUN_COMBAT and go straight to r->player.
+void runEnterShop(Run* r); // called by the run itself; rolls the unit shop and the relic offers
+int runShopBuy(Run* r, int slot);
+int runShopSell(Run* r, int where, int slot); // returns the gold refunded
+int runShopReroll(Run* r);
+int runShopBuyXp(Run* r);
+int runShopBuyRelic(Run* r, int offer);
+int runShopRerollRelics(Run* r);
+void runShopToggleLock(Run* r);
+int runLeaveShop(Run* r); // to the next node, or to the next act after a boss
+int runRerollCost(const Run* r);
+int runInterestCap(const Run* r);
+int runHasRelic(const Run* r, int relic);
+// What the next combat pays, `win` 1 or 0: flat income + interest + relics (+ winGold on a win).
+int runIncomeNow(const Run* r, int win);
+// Adds the relics, augments and training to the side-0 fighters of `c`. Called once by runStartCombat.
+void runApplyPerks(const Run* r, Combat* c);
+// Fields the strongest units up to the level cap (melee in front, long range behind).
+void playerAutoPlace(Player* p, const Data* data);
+
 // Puts one unit on the first free bench slot and merges triples. The copy must
 // already have left the pool. Returns 0 when the bench is full.
 int playerGiveUnit(Player* p, int type);
+
+// --- Test players (ab_bot.cpp, used by sim and tests only) ------------------
+
+enum BotSkill {
+	BOT_SKILL_GREEDY,   // pairs and triples, grows its strongest traits, keeps interest, levels on a curve
+	BOT_SKILL_SCRIPTED, // spends everything on the best-value shop unit each phase
+	BOT_SKILL_COUNT,
+};
+
+void botShop(Run* r, int skill);        // one whole shop phase: buy, sell, level, relics, place. Does not leave the shop
+int botChoose(const Run* r, int skill); // the option to take in the open choice
+int botStep(Run* r, int skill);         // one step of whatever phase the run is in; 0 when the run is over
+
+// --- Self-play presets (ab_game.cpp) -----------------------------------------
 
 // Self-play presets for the in-game arena and `sim fight`. Each preset is a
 // fixed board per side built from defaultData(), traits applied, nothing stepped.

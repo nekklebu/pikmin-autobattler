@@ -1372,7 +1372,7 @@ static void testSurvivorsAndStats()
 // The engine glue reads these structs field by field, and the determinism check
 // compares them byte for byte. Sizes that hold on the host must hold on the GameCube
 // (4-byte int, 2-byte short), so no compiler may add or drop padding here. Structs
-// with pointers (Data, Combat, Game) only need aligned members.
+// with pointers (Data, Combat, Run) only need aligned members.
 static void testLayout()
 {
 	CHECK_EQ(sizeof(Rng), 4);
@@ -1385,10 +1385,12 @@ static void testLayout()
 	CHECK_EQ(offsetof(Fighter, armor) % 2, 0);
 	CHECK_EQ(offsetof(Event, value) % 4, 0);
 	CHECK_EQ(offsetof(Player, board) % 2, 0);
-	CHECK_EQ(offsetof(Game, roundCount) % 4, 0);
-	CHECK_EQ(offsetof(Game, seed) % 4, 0);
-	CHECK_EQ(offsetof(Game, shownPlayer) % 4, 0);
-	CHECK_EQ(offsetof(Game, damage) % 4, 0);
+	CHECK_EQ(offsetof(Run, seed) % 4, 0);
+	CHECK_EQ(offsetof(Run, nodes) % 2, 0);
+	CHECK_EQ(offsetof(Run, player) % 4, 0);
+	CHECK_EQ(offsetof(Run, relics) % 2, 0);
+	CHECK_EQ(offsetof(Run, enemy) % 4, 0);
+	CHECK_EQ(offsetof(Run, lastWinner) % 4, 0);
 	CHECK_EQ(offsetof(Combat, fighterCount) % 4, 0);
 	CHECK_EQ(offsetof(Combat, events) % 4, 0);
 	// Every index the glue stores in a signed char fits.

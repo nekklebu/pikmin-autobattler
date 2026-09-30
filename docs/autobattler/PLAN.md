@@ -43,8 +43,8 @@ Module ownership (one owner per file; add to `ab_core.h` only inside your own se
 | `ab_traits.cpp` | Trait counting, tiers, applying bonuses to fighters |
 | `ab_data.cpp` | The roster (`UnitType` table) and trait table (`TraitDef`), `defaultData()` |
 | `ab_shop.cpp` | Pool, shop odds, buying, selling, star-ups, XP and levels, income |
-| `ab_bot.cpp` | AI players |
-| `ab_game.cpp` | Rounds, PvE creeps, pairings, damage, elimination |
+| `ab_bot.cpp` | The sim's test players (greedy, scripted); see `ROGUELITE.md` |
+| `ab_game.cpp` | The roguelite run: acts, enemy comps, lives, relics, shop phase; the self-play presets |
 
 ## 3. Game rules
 

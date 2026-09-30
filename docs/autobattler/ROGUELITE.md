@@ -1,13 +1,15 @@
-# Roguelite mode (draft, not built)
+# Roguelite mode (rules core built, menus not)
 
 Direction from the owner: a single-player, act-based roguelite against AI team comps, in the
 spirit of Slay the Spire or a guild runner, instead of the 8-player TFT lobby that `PLAN.md`
 section 3 describes. This file records the design so far. Items marked **Assumption** are my
 reading of what was said and need the owner's yes or no. Items marked **Open** are undecided.
 
-Status: nothing here is implemented. `ab_game.cpp`, `ab_bot.cpp`, `sim.cpp` and `test_game.cpp`
-still implement the 8-player game. When this is approved it replaces `PLAN.md` section 3
-"Rounds" and "Bots" and most of "Balance targets".
+Status: the rules core is built and tested natively; the menus and the arena glue are not. `ab_game.cpp`
+(the run, enemy generation, presets), `ab_bot.cpp` (two test players), the relic, augment and enemy-template
+tables in `ab_data.cpp`, `sim.cpp` and `test_game.cpp` now implement this design and replace the 8-player game.
+`PLAN.md` section 3 "Rounds" and "Bots" no longer describe the code. The decisions below are implemented as
+written; "Deviations and additions" at the end lists where the build differs or chose something this draft left open.
 
 ## What stays and what changes
 
@@ -151,3 +153,48 @@ Still open (small, can be tuned later):
 
 - Which non-combat encounters exist in the first build, and what a "rest" would do if it comes back.
 - Relic reroll cost.
+
+## Deviations and additions (as built)
+
+Numbers live in `ab_data.cpp` (`kTuning`, relic, augment and template tables), so a retune is a data edit.
+
+- **Start.** The run starts in a shop (phase `RUN_SHOP`) with 10 gold, level 3 and one random free 1-cost unit, so the
+  first combat isn't fought with one unit. Level 3 at the start is an addition; the design only asked for gold.
+- **Income.** Flat base per act 5 / 6 / 7 gold, plus interest (1 per 10 gold, cap 5), no streak bonus. Paid when a combat
+  ends, won or lost. A win adds 2 gold and a random 1 or 2 cost unit if the bench has room. Both pay 2 free XP. The
+  loss payout has no win bonus; a retry that is won pays the full win payout.
+- **Shop.** Units as before (reroll 2 gold, locks keep the shop for one visit), plus 2 relics for sale with a price of 7 to 21
+  gold, rerolled for 3 gold. The relic reroll cost is settled at 3 for now.
+- **After the final boss** the run ends at once (`RUN_WON`): no shop. After any other boss there is a reward pick, the shop,
+  then the next act.
+- **Rewards.** Elite win: choose one of three relics. Boss win (not the last): choose one of three strong units (cost act + 2
+  and up). Normal win: one time in four, choose one of three units. All rewards are choose-one-of-three.
+- **Encounters** in the first build: relic choice, unit gift, gamble and training. Every act has one of each and a fifth
+  when it has five. Training is one of three traits, whose units get +6% health and attack for the rest of the run
+  (up to 5 levels). A gamble offers a safe sum, a stake on a bigger sum (50%) or a bigger stake on a relic (40%).
+  An encounter leads back to the map; only combats lead to a shop. There is still no rest node.
+- **Acts.** 9 nodes with 5 combats, 10 with 5 or 10 with 6 (9 nodes with 6 combats would leave 3 encounters, which the
+  design excludes). The first node of act 1 is always a plain combat, no three encounters come in a row, there are one or
+  two elites per act and the boss is the last node. A full map is generated from the run seed and the act alone, so
+  a 2-act and a 3-act run share their first two acts.
+- **Enemies.** 24 templates: 5 normal, 2 elite and 1 boss per act, each with slots (front, mid, back) and candidate units
+  by enemyId. Points per unit are `10 / 20 / 38 / 75 / 145` by cost times `1 / 2.6 / 7.2` by stars (roughly combat power).
+  A combat's budget is the act's base plus a step per combat of the act, x1.10 for an elite and x1.15 for a boss. Slots are
+  filled in order with a random candidate whose cost is at most 45% of the budget, then leftover points buy star-ups.
+  Each unit's column is jittered by one. The boss template has one fixed unit and one rule built from an ability kind (a
+  shield on every enemy, a stun on the two foremost player units, a burn on every player unit); elites carry a milder one.
+  The comp depends on (seed, act, node) only, so a retry is the same fight; the combat seed also mixes the attempt.
+- **Pool.** Per run. Gifts and rewards are drawn from it; enemies never are. A gift or reward that can't be placed (full bench,
+  no merge) is paid as its cost in gold and the copy stays in the pool.
+- **Players of the sim.** `greedy` is the stronger: pairs and triples, top traits, interest, a level curve, relics, strongest
+  units on the board. `scripted` is the weaker: best-value unit each visit, a late level curve, no saving, no relic buying, and
+  the first option of every relic, augment and training pick. The balance targets above list greedy at 10 to 20% and scripted
+  at 50 to 70%; greedy as specified is the stronger player, so the bands are applied by strength: greedy 50-70%, scripted 10-20%.
+- **Trait and unit checks** are measured on the final board of a run (the board of its last combat). A trait's win rate is scaled
+  so that a trait changing nothing reads 50 (the player's own clear rate is the baseline), then held to the old 36-64% band.
+  Units use the share of winning final boards. Both are judged on the player with the most clears (greedy).
+- **Relics.** `sim relics` starts a run with each relic and reports the change in clear rate (2000 runs, 3 acts). Most move
+  the greedy player by 2 to 8 points and the scripted one by 1 to 7. Two are outliers and should be cut back: Study Notes
+  (+1 XP after every combat) adds 16 points for greedy and Haggler's Badge (rerolls cost 1) adds 11. Not yet retuned.
+- **Known open.** Combat length sits at 12.0 s against a target of 12 to 25, and Breadbug (the team-wide starting-mana
+  trait with a threshold of 1) is on 60% of winning boards, right at the cap: both are margins of a few percent.

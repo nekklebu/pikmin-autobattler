@@ -168,8 +168,200 @@ const Data kData = {
 	(int)(sizeof(kTraits) / sizeof(kTraits[0])),
 };
 
+
+// ---------------------------------------------------------------------------
+// Roguelite run tables (docs/autobattler/ROGUELITE.md): relics, augments, enemy
+// templates and the numbers the run is tuned with. Enemy units are named by
+// enemyId so a retune of the roster can't break a template.
+// ---------------------------------------------------------------------------
+
+// Relics: bought in the shop or found. name, bonus, trait, element, value, econ,
+// econValue, instantGold, instantXp, price, text
+const PerkDef kRelics[] = {
+	{ "Chomper Whetstone", BONUS_ATTACK_PCT, T_CHOMPER, ELEM_NONE, 14, ECON_NONE, 0, 0, 0, 16, "Chompers hit 14% harder" },
+	{ "Bruiser Plating", BONUS_HP_PCT, T_BRUISER, ELEM_NONE, 14, ECON_NONE, 0, 0, 0, 16, "Bruisers have 14% more health" },
+	{ "Bomber Fuse", BONUS_ABILITY_PCT, T_BOMBER, ELEM_NONE, 18, ECON_NONE, 0, 0, 0, 16, "Bombers' abilities are 18% stronger" },
+	{ "Spitter Sights", BONUS_HASTE_PCT, T_SPITTER, ELEM_NONE, 10, ECON_NONE, 0, 0, 0, 16, "Spitters attack 10% faster" },
+	{ "Guardian Bark", BONUS_ARMOR, T_GUARDIAN, ELEM_NONE, 14, ECON_NONE, 0, 0, 0, 16, "Guardians take less damage (+14 armor)" },
+	{ "Charged Bulb", BONUS_MANA_START, TRAIT_NONE, ELEM_NONE, 20, ECON_NONE, 0, 0, 0, 19, "Every unit starts with 20 more mana" },
+	{ "Iron Hide", BONUS_ARMOR, TRAIT_NONE, ELEM_NONE, 8, ECON_NONE, 0, 0, 0, 19, "Every unit has 8 more armor" },
+	{ "Hardy Mushroom", BONUS_HP_PCT, TRAIT_NONE, ELEM_NONE, 8, ECON_NONE, 0, 0, 0, 21, "Every unit has 8% more health" },
+	{ "Sharp Sprouts", BONUS_ATTACK_PCT, TRAIT_NONE, ELEM_NONE, 7, ECON_NONE, 0, 0, 0, 21, "Every unit hits 7% harder" },
+	{ "Hungry Maw", BONUS_LIFESTEAL_PCT, TRAIT_NONE, ELEM_NONE, 6, ECON_NONE, 0, 0, 0, 19, "Every unit heals 6% of the damage it deals" },
+	{ "Flameproof Cap", BONUS_RESIST_ELEM, TRAIT_NONE, ELEM_FIRE, 25, ECON_NONE, 0, 0, 0, 10, "Every unit takes 25% less fire damage" },
+	{ "Lucky Coin", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_GOLD_PER_WIN, 1, 0, 0, 16, "+1 gold for every combat won" },
+	{ "Haggler's Badge", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_REROLL_DISCOUNT, 1, 0, 0, 13, "Rerolls cost 1 gold" },
+	{ "Piggy Bank", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_INTEREST_CAP, 3, 0, 0, 16, "Interest caps at 8 gold" },
+	{ "Study Notes", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_XP_PER_COMBAT, 1, 0, 0, 18, "+1 XP after every combat" },
+};
+
+// Augments: the consolation pick after a lost combat.
+const PerkDef kAugments[] = {
+	{ "Adrenaline", BONUS_ATTACK_PCT, TRAIT_NONE, ELEM_NONE, 12, ECON_NONE, 0, 0, 0, 0, "Every unit hits 12% harder" },
+	{ "Fortify", BONUS_HP_PCT, TRAIT_NONE, ELEM_NONE, 14, ECON_NONE, 0, 0, 0, 0, "Every unit has 14% more health" },
+	{ "Quick Claws", BONUS_HASTE_PCT, TRAIT_NONE, ELEM_NONE, 10, ECON_NONE, 0, 0, 0, 0, "Every unit attacks 10% faster" },
+	{ "Thick Skin", BONUS_ARMOR, TRAIT_NONE, ELEM_NONE, 14, ECON_NONE, 0, 0, 0, 0, "Every unit has 14 more armor" },
+	{ "Second Wind", BONUS_ABILITY_PCT, TRAIT_NONE, ELEM_NONE, 20, ECON_NONE, 0, 0, 0, 0, "Every ability is 20% stronger" },
+	{ "Fight Spirit", BONUS_MANA_START, TRAIT_NONE, ELEM_NONE, 25, ECON_NONE, 0, 0, 0, 0, "Every unit starts with 25 more mana" },
+	{ "Bloodlust", BONUS_LIFESTEAL_PCT, TRAIT_NONE, ELEM_NONE, 8, ECON_NONE, 0, 0, 0, 0, "Every unit heals 8% of the damage it deals" },
+	{ "War Chest", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_NONE, 0, 12, 0, 0, "+12 gold now" },
+	{ "Crash Course", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_NONE, 0, 0, 12, 0, "+12 XP now" },
+	{ "Steady Hands", BONUS_NONE, TRAIT_NONE, ELEM_NONE, 0, ECON_GOLD_PER_WIN, 3, 4, 0, 0, "+4 gold now, +3 gold for every combat won" },
+};
+
+// Enemy templates. Slots are in filling order: a small budget keeps the first
+// slots. name, act, kind, theme, slotCount, slots, rule.
+// slot: role, col, fixed, stars, count, candidates (enemyIds, any cost; the
+// budget decides which of them can be afforded).
+const EnemyTemplate kTemplates[] = {
+	// ---- Act 1 ----
+	{ "Grub-dog Rush", 0, COMBAT_NORMAL, T_GRUBDOG, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 1, 2, 44 } }, { SLOT_FRONT, 2, 0, 0, 2, { 1, 2 } }, { SLOT_MID, 4, 0, 0, 3, { 1, 44, 2 } },
+	    { SLOT_FRONT, 4, 0, 0, 2, { 1, 2 } }, { SLOT_FRONT, 1, 0, 0, 2, { 1, 44 } }, { SLOT_MID, 2, 0, 0, 3, { 2, 45, 1 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 1, 44 } }, { SLOT_MID, 3, 0, 0, 3, { 45, 42, 43 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Bulbear Wall", 0, COMBAT_NORMAL, T_BULBEAR, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 2, { 76, 35 } }, { SLOT_FRONT, 2, 0, 0, 2, { 76, 63 } }, { SLOT_BACK, 3, 0, 0, 2, { 28, 78 } },
+	    { SLOT_FRONT, 4, 0, 0, 3, { 76, 63, 44 } }, { SLOT_MID, 3, 0, 0, 3, { 34, 35, 45 } }, { SLOT_FRONT, 1, 0, 0, 2, { 76, 63 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 76, 63 } }, { SLOT_MID, 5, 0, 0, 2, { 28, 41 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Sheargrub Swarm", 0, COMBAT_NORMAL, T_MANDIBLARD, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 12, 14, 13 } }, { SLOT_FRONT, 2, 0, 0, 2, { 12, 14 } }, { SLOT_FRONT, 4, 0, 0, 2, { 12, 14 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 12, 63 } }, { SLOT_FRONT, 1, 0, 0, 3, { 12, 14, 13 } }, { SLOT_MID, 2, 0, 0, 2, { 12, 14 } },
+	    { SLOT_FRONT, 5, 0, 0, 3, { 12, 14, 13 } }, { SLOT_MID, 4, 0, 0, 2, { 12, 14 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Dweevil Bombers", 0, COMBAT_NORMAL, T_DWEEVIL, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 76, 63, 44 } }, { SLOT_MID, 2, 0, 0, 2, { 59, 60 } }, { SLOT_MID, 4, 0, 0, 2, { 59, 60 } },
+	    { SLOT_BACK, 3, 0, 0, 3, { 62, 60, 61 } }, { SLOT_FRONT, 2, 0, 0, 2, { 76, 63 } }, { SLOT_FRONT, 4, 0, 0, 2, { 76, 63 } },
+	    { SLOT_BACK, 1, 0, 0, 3, { 59, 60, 62 } }, { SLOT_BACK, 5, 0, 0, 3, { 59, 60, 61 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Sniper Line", 0, COMBAT_NORMAL, T_SPITTER, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 76, 63, 44 } }, { SLOT_BACK, 2, 0, 0, 2, { 28, 78 } }, { SLOT_BACK, 4, 0, 0, 2, { 28, 78 } },
+	    { SLOT_BACK, 3, 0, 0, 3, { 78, 24, 66 } }, { SLOT_FRONT, 2, 0, 0, 2, { 63, 44 } }, { SLOT_FRONT, 4, 0, 0, 2, { 63, 44 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 34, 70 } }, { SLOT_MID, 1, 0, 0, 2, { 28, 34 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Snagret Ambush", 0, COMBAT_ELITE, T_SNAGRET, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 2, { 34, 1 } }, { SLOT_FRONT, 2, 0, 0, 2, { 34, 1 } }, { SLOT_MID, 4, 0, 0, 2, { 70, 34 } },
+	    { SLOT_FRONT, 4, 0, 0, 2, { 34, 1 } }, { SLOT_MID, 2, 0, 0, 2, { 70, 34 } }, { SLOT_BACK, 3, 0, 0, 2, { 70, 78 } },
+	    { SLOT_FRONT, 1, 0, 0, 2, { 34, 1 } }, { SLOT_FRONT, 5, 0, 0, 2, { 34, 1 } } },
+	  { ABIL_SHIELD, 20, 90, 0, 0 } },
+	{ "Crawmad Shell", 0, COMBAT_ELITE, T_CRUSTACEAN, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 63, 75, 94 } }, { SLOT_FRONT, 2, 0, 0, 2, { 63, 41 } }, { SLOT_FRONT, 4, 0, 0, 2, { 63, 41 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 41, 75 } }, { SLOT_BACK, 3, 0, 0, 2, { 28, 41 } }, { SLOT_FRONT, 1, 0, 0, 2, { 63, 41 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 63, 41 } }, { SLOT_MID, 2, 0, 0, 2, { 28, 41 } } },
+	  { ABIL_SHIELD, 25, 120, 0, 0 } },
+	{ "Bulborb Pack Leader", 0, COMBAT_BOSS, T_GRUBDOG, 8,
+	  { { SLOT_FRONT, 3, 1, 1, 1, { 42 } }, { SLOT_FRONT, 2, 0, 0, 3, { 1, 44, 2 } }, { SLOT_FRONT, 4, 0, 0, 3, { 1, 44, 2 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 2, 45 } }, { SLOT_FRONT, 1, 0, 0, 2, { 1, 44 } }, { SLOT_FRONT, 5, 0, 0, 2, { 1, 44 } },
+	    { SLOT_MID, 2, 0, 0, 2, { 2, 45 } }, { SLOT_MID, 4, 0, 0, 2, { 2, 45 } } },
+	  { ABIL_SHIELD, 30, 120, 0, 1 } },
+
+	// ---- Act 2 ----
+	{ "Arachnorb Artillery", 1, COMBAT_NORMAL, T_ARACHNORB, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 18, 75, 76 } }, { SLOT_BACK, 3, 0, 0, 2, { 78, 66 } }, { SLOT_BACK, 2, 0, 0, 2, { 78, 66 } },
+	    { SLOT_BACK, 4, 0, 0, 2, { 78, 66 } }, { SLOT_MID, 3, 0, 0, 2, { 56, 69 } }, { SLOT_FRONT, 2, 0, 0, 3, { 76, 63, 18 } },
+	    { SLOT_FRONT, 4, 0, 0, 3, { 76, 63, 18 } }, { SLOT_MID, 2, 0, 0, 2, { 56, 78 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Dweevil Barrage", 1, COMBAT_NORMAL, T_DWEEVIL, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 75, 42, 18 } }, { SLOT_MID, 2, 0, 0, 3, { 59, 60, 62 } }, { SLOT_MID, 4, 0, 0, 3, { 59, 60, 62 } },
+	    { SLOT_BACK, 3, 0, 0, 2, { 61, 62 } }, { SLOT_FRONT, 2, 0, 0, 2, { 42, 18 } }, { SLOT_FRONT, 4, 0, 0, 2, { 42, 18 } },
+	    { SLOT_BACK, 2, 0, 0, 2, { 60, 62 } }, { SLOT_BACK, 4, 0, 0, 2, { 60, 62 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Blowhog Fog", 1, COMBAT_NORMAL, T_BLOWHOG, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 75, 18, 25 } }, { SLOT_BACK, 3, 0, 0, 3, { 24, 55, 25 } }, { SLOT_BACK, 2, 0, 0, 2, { 24, 25 } },
+	    { SLOT_BACK, 4, 0, 0, 2, { 24, 25 } }, { SLOT_MID, 3, 0, 0, 2, { 25, 24 } }, { SLOT_FRONT, 2, 0, 0, 2, { 75, 42 } },
+	    { SLOT_FRONT, 4, 0, 0, 2, { 75, 42 } }, { SLOT_MID, 1, 0, 0, 2, { 24, 25 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Beetle Bulwark", 1, COMBAT_NORMAL, T_BEETLE, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 2, { 75, 41 } }, { SLOT_FRONT, 2, 0, 0, 3, { 41, 75, 63 } }, { SLOT_FRONT, 4, 0, 0, 3, { 41, 75, 63 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 28, 41 } }, { SLOT_BACK, 3, 0, 0, 2, { 28, 95 } }, { SLOT_BACK, 2, 0, 0, 2, { 28, 41 } },
+	    { SLOT_BACK, 4, 0, 0, 2, { 28, 41 } }, { SLOT_FRONT, 1, 0, 0, 2, { 41, 63 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Bulborb Stampede", 1, COMBAT_NORMAL, T_GRUBDOG, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 42, 43, 45 } }, { SLOT_FRONT, 2, 0, 0, 3, { 2, 45, 42 } }, { SLOT_FRONT, 4, 0, 0, 3, { 2, 45, 42 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 43, 2 } }, { SLOT_FRONT, 1, 0, 0, 2, { 2, 45 } }, { SLOT_FRONT, 5, 0, 0, 2, { 2, 45 } },
+	    { SLOT_MID, 2, 0, 0, 2, { 45, 43 } }, { SLOT_MID, 4, 0, 0, 2, { 45, 43 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Hairy Charge", 1, COMBAT_ELITE, T_CHOMPER, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 43, 35, 14 } }, { SLOT_FRONT, 2, 0, 0, 3, { 43, 14, 2 } }, { SLOT_FRONT, 4, 0, 0, 3, { 43, 35, 14 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 34, 43 } }, { SLOT_FRONT, 1, 0, 0, 2, { 14, 2 } }, { SLOT_FRONT, 5, 0, 0, 2, { 14, 2 } },
+	    { SLOT_MID, 2, 0, 0, 2, { 34, 70 } }, { SLOT_MID, 4, 0, 0, 2, { 34, 70 } } },
+	  { ABIL_SHIELD, 20, 90, 0, 0 } },
+	{ "Munge Haze", 1, COMBAT_ELITE, T_DWEEVIL, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 75, 18, 42 } }, { SLOT_MID, 3, 0, 0, 2, { 61, 59 } }, { SLOT_FRONT, 2, 0, 0, 2, { 42, 18 } },
+	    { SLOT_FRONT, 4, 0, 0, 2, { 42, 18 } }, { SLOT_BACK, 3, 0, 0, 2, { 61, 62 } }, { SLOT_MID, 2, 0, 0, 2, { 59, 60 } },
+	    { SLOT_MID, 4, 0, 0, 2, { 59, 60 } }, { SLOT_BACK, 2, 0, 0, 2, { 60, 62 } } },
+	  { ABIL_BURN, 12, 90, 0, 0 } },
+	{ "Big Foot", 1, COMBAT_BOSS, T_ARACHNORB, 8,
+	  { { SLOT_FRONT, 3, 1, 1, 1, { 69 } }, { SLOT_FRONT, 2, 0, 0, 3, { 18, 75, 76 } }, { SLOT_FRONT, 4, 0, 0, 3, { 18, 75, 76 } },
+	    { SLOT_BACK, 3, 0, 0, 2, { 66, 78 } }, { SLOT_MID, 3, 0, 0, 2, { 56, 66 } }, { SLOT_BACK, 2, 0, 0, 2, { 78, 66 } },
+	    { SLOT_BACK, 4, 0, 0, 2, { 78, 66 } }, { SLOT_MID, 2, 0, 0, 2, { 56, 78 } } },
+	  { ABIL_STUN, 0, 45, 2, 1 } },
+
+	// ---- Act 3 ----
+	{ "Crawbster Line", 2, COMBAT_NORMAL, T_CRUSTACEAN, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 94, 75, 41 } }, { SLOT_FRONT, 2, 0, 0, 3, { 75, 41, 63 } }, { SLOT_FRONT, 4, 0, 0, 3, { 75, 41, 63 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 41, 94 } }, { SLOT_BACK, 3, 0, 0, 2, { 95, 28 } }, { SLOT_FRONT, 1, 0, 0, 2, { 41, 63 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 41, 63 } }, { SLOT_BACK, 2, 0, 0, 2, { 95, 28 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Long Legs Legion", 2, COMBAT_NORMAL, T_ARACHNORB, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 69, 18, 75 } }, { SLOT_MID, 3, 0, 0, 2, { 56, 69 } }, { SLOT_BACK, 3, 0, 0, 2, { 66, 78 } },
+	    { SLOT_BACK, 2, 0, 0, 2, { 66, 78 } }, { SLOT_BACK, 4, 0, 0, 2, { 66, 78 } }, { SLOT_MID, 2, 0, 0, 2, { 56, 69 } },
+	    { SLOT_MID, 4, 0, 0, 2, { 56, 69 } }, { SLOT_FRONT, 2, 0, 0, 2, { 18, 75 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Blowhog Bloom", 2, COMBAT_NORMAL, T_BLOWHOG, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 75, 18, 25 } }, { SLOT_BACK, 3, 0, 0, 2, { 55, 25 } }, { SLOT_BACK, 2, 0, 0, 3, { 55, 24, 25 } },
+	    { SLOT_BACK, 4, 0, 0, 3, { 55, 24, 25 } }, { SLOT_MID, 3, 0, 0, 2, { 95, 25 } }, { SLOT_FRONT, 2, 0, 0, 2, { 75, 42 } },
+	    { SLOT_FRONT, 4, 0, 0, 2, { 75, 42 } }, { SLOT_MID, 2, 0, 0, 2, { 55, 95 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Emperor's Court", 2, COMBAT_NORMAL, T_BULBEAR, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 53, 35, 76 } }, { SLOT_FRONT, 2, 0, 0, 2, { 35, 76 } }, { SLOT_FRONT, 4, 0, 0, 2, { 35, 76 } },
+	    { SLOT_MID, 3, 0, 0, 3, { 35, 53, 28 } }, { SLOT_BACK, 3, 0, 0, 2, { 28, 95 } }, { SLOT_FRONT, 1, 0, 0, 2, { 76, 63 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 76, 63 } }, { SLOT_MID, 2, 0, 0, 2, { 28, 41 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Dweevil Storm", 2, COMBAT_NORMAL, T_DWEEVIL, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 75, 42, 18 } }, { SLOT_MID, 2, 0, 0, 2, { 61, 59 } }, { SLOT_MID, 4, 0, 0, 2, { 61, 59 } },
+	    { SLOT_BACK, 3, 0, 0, 3, { 61, 62, 60 } }, { SLOT_BACK, 2, 0, 0, 2, { 62, 60 } }, { SLOT_BACK, 4, 0, 0, 2, { 62, 60 } },
+	    { SLOT_FRONT, 2, 0, 0, 2, { 42, 18 } }, { SLOT_FRONT, 4, 0, 0, 2, { 42, 18 } } },
+	  { ABIL_NONE, 0, 0, 0, 0 } },
+	{ "Wollywog Wave", 2, COMBAT_ELITE, T_AMPHITUBER, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 2, { 18, 17 } }, { SLOT_FRONT, 2, 0, 0, 2, { 18, 17 } }, { SLOT_FRONT, 4, 0, 0, 2, { 18, 17 } },
+	    { SLOT_MID, 3, 0, 0, 3, { 17, 56, 59 } }, { SLOT_BACK, 3, 0, 0, 2, { 55, 66 } }, { SLOT_FRONT, 1, 0, 0, 2, { 17, 18 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 17, 18 } }, { SLOT_MID, 2, 0, 0, 2, { 17, 56 } } },
+	  { ABIL_SHIELD, 25, 120, 0, 0 } },
+	{ "Cannon Beetle Battery", 2, COMBAT_ELITE, T_BEETLE, 8,
+	  { { SLOT_FRONT, 3, 0, 0, 3, { 75, 41, 94 } }, { SLOT_BACK, 3, 0, 0, 2, { 95, 55 } }, { SLOT_FRONT, 2, 0, 0, 2, { 75, 41 } },
+	    { SLOT_FRONT, 4, 0, 0, 2, { 75, 41 } }, { SLOT_BACK, 2, 0, 0, 2, { 95, 28 } }, { SLOT_BACK, 4, 0, 0, 2, { 95, 28 } },
+	    { SLOT_MID, 3, 0, 0, 2, { 41, 95 } }, { SLOT_MID, 2, 0, 0, 2, { 41, 28 } } },
+	  { ABIL_BURN, 14, 90, 0, 0 } },
+	{ "Emperor Bulblax", 2, COMBAT_BOSS, T_BULBEAR, 8,
+	  { { SLOT_FRONT, 3, 1, 2, 1, { 53 } }, { SLOT_FRONT, 2, 0, 0, 3, { 35, 76, 75 } }, { SLOT_FRONT, 4, 0, 0, 3, { 35, 76, 75 } },
+	    { SLOT_MID, 3, 0, 0, 3, { 35, 28, 94 } }, { SLOT_BACK, 3, 0, 0, 2, { 95, 55 } }, { SLOT_FRONT, 1, 0, 0, 2, { 76, 63 } },
+	    { SLOT_FRONT, 5, 0, 0, 2, { 76, 63 } }, { SLOT_BACK, 2, 0, 0, 2, { 28, 95 } } },
+	  { ABIL_SHIELD, 35, 180, 0, 1 } },
+};
+
+// startGold, startLevel, lives, winGold, freeXp, elite %, boss %, unit share %,
+// relic reroll, relic choice gold, then per act: income, budget base, budget step, max units
+const RunTuning kTuning = {
+	10, 3, 2, 2, 2, 110, 115, 45, 3, 10,
+	{ { 5, 32, 15, 6 }, { 6, 132, 29, 8 }, { 7, 305, 45, 9 } },
+};
+
+const RunData kRunData = {
+	kRelics,
+	(int)(sizeof(kRelics) / sizeof(kRelics[0])),
+	kAugments,
+	(int)(sizeof(kAugments) / sizeof(kAugments[0])),
+	kTemplates,
+	(int)(sizeof(kTemplates) / sizeof(kTemplates[0])),
+	&kTuning,
+};
+
 } // namespace
 
 const Data* defaultData() { return &kData; }
+
+const RunData* defaultRunData() { return &kRunData; }
 
 } // namespace ab

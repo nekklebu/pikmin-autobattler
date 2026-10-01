@@ -837,6 +837,24 @@ void stepFight()
 	}
 }
 
+// Where each puppet should be (our target) against where the engine has it, and the scale the
+// engine holds, to see whether something overwrites the position or the scale. All in whole units.
+void logPuppets(int frame)
+{
+	Combat* c = &sArena.combat;
+	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
+		Puppet* p = &sArena.puppets[i];
+		if (!p->enemy) {
+			continue;
+		}
+		::Game::EnemyBase* e = p->enemy;
+		OSReport("AB PUPPET frame=%d fighter=%d enemyId=%d want=%d,%d,%d got=%d,%d,%d scaleXYZ=%d,%d,%d%% modifier=%d%% bound=%d\n", frame, i,
+		         p->enemyId, (int)p->x, (int)p->y, (int)p->z, (int)e->mPosition.x, (int)e->mPosition.y, (int)e->mPosition.z,
+		         (int)(e->mScale.x * 100.0f), (int)(e->mScale.y * 100.0f), (int)(e->mScale.z * 100.0f), (int)(e->mScaleModifier * 100.0f),
+		         (int)e->mBoundingSphere.mRadius);
+	}
+}
+
 void animatePuppets()
 {
 	Combat* c = &sArena.combat;
@@ -933,6 +951,9 @@ void arenaUpdate(::Game::VsGameSection* section)
 
 	case PHASE_INTRO:
 		animatePuppets();
+		if (sArena.frame == 1 || sArena.frame == 14 || sArena.frame == 28) {
+			logPuppets(sArena.frame);
+		}
 		if (++sArena.frame >= INTRO_FRAMES) {
 			sArena.phase = PHASE_FIGHT;
 			OSReport("AB PRESET %d fight\n", sArena.preset);

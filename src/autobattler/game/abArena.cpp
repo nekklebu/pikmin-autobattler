@@ -586,6 +586,12 @@ void spawnPuppet(int fighter)
 	if (!e) {
 		OSReport("AB SPAWN FAIL preset=%d type=%d enemyId=%d reason=birth (%s)\n", sArena.preset, (int)f->type, enemyId,
 		         enemyName(enemyId));
+		// Why: no manager for the id, or no free pool object of that type. Both show up here.
+		int origId                    = ::Game::EnemyNumInfo::getOriginalEnemyID(enemyId);
+		::Game::EnemyMgrBase* failMgr = ::Game::generalEnemyMgr ? ::Game::generalEnemyMgr->getIEnemyMgrBase(origId) : nullptr;
+		OSReport("AB SPAWN DIAG enemyId=%d origId=%d mgr=%s registered=%d limit=%d inUse=%d\n", enemyId, origId, failMgr ? "yes" : "NO",
+		         (int)::Game::generalEnemyMgr->getEnemyNum(enemyId, true), failMgr ? failMgr->mObjLimit : -1,
+		         failMgr ? failMgr->mNumObjects : -1);
 		sArena.spawnFails++;
 		return;
 	}

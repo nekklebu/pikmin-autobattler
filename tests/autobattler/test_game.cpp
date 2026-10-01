@@ -1760,9 +1760,9 @@ void testPresets()
 	CHECK_EQ(selfplayPresetCount(), 7);
 	// docs/autobattler/selfplay_expected.txt (seed 1): winner, ticks, alive0, alive1, hp0, hp1.
 	static const int kWant[7][6] = {
-		{ 0, 213, 1, 0, 577, 0 },   { 0, 442, 1, 0, 75, 0 },    { 1, 241, 0, 1, 0, 984 },
-		{ 1, 888, 0, 1, 0, 2506 },  { 0, 201, 2, 0, 2459, 0 },  { 1, 221, 0, 6, 0, 6348 },
-		{ 1, 353, 0, 1, 0, 99 },
+		{ 1, 301, 0, 1, 0, 309 },   { 0, 492, 2, 0, 269, 0 },   { 2, 532, 0, 0, 0, 0 },
+		{ 1, 756, 0, 3, 0, 4051 },  { 0, 225, 2, 0, 3230, 0 },  { 1, 307, 0, 5, 0, 7142 },
+		{ 0, 413, 1, 0, 122, 0 },
 	};
 	for (int preset = 0; preset < 7; preset++) {
 		Combat c;

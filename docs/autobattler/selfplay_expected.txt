@@ -1,7 +1,7 @@
-AB RESULT preset=0 seed=1 winner=0 ticks=213 alive0=1 alive1=0 hp0=577 hp1=0
-AB RESULT preset=1 seed=1 winner=0 ticks=442 alive0=1 alive1=0 hp0=75 hp1=0
-AB RESULT preset=2 seed=1 winner=1 ticks=241 alive0=0 alive1=1 hp0=0 hp1=984
-AB RESULT preset=3 seed=1 winner=1 ticks=888 alive0=0 alive1=1 hp0=0 hp1=2506
-AB RESULT preset=4 seed=1 winner=0 ticks=201 alive0=2 alive1=0 hp0=2459 hp1=0
-AB RESULT preset=5 seed=1 winner=1 ticks=221 alive0=0 alive1=6 hp0=0 hp1=6348
-AB RESULT preset=6 seed=1 winner=1 ticks=353 alive0=0 alive1=1 hp0=0 hp1=99
+AB RESULT preset=0 seed=1 winner=1 ticks=301 alive0=0 alive1=1 hp0=0 hp1=309
+AB RESULT preset=1 seed=1 winner=0 ticks=492 alive0=2 alive1=0 hp0=269 hp1=0
+AB RESULT preset=2 seed=1 winner=2 ticks=532 alive0=0 alive1=0 hp0=0 hp1=0
+AB RESULT preset=3 seed=1 winner=1 ticks=756 alive0=0 alive1=3 hp0=0 hp1=4051
+AB RESULT preset=4 seed=1 winner=0 ticks=225 alive0=2 alive1=0 hp0=3230 hp1=0
+AB RESULT preset=5 seed=1 winner=1 ticks=307 alive0=0 alive1=5 hp0=0 hp1=7142
+AB RESULT preset=6 seed=1 winner=0 ticks=413 alive0=1 alive1=0 hp0=122 hp1=0

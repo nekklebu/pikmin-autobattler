@@ -386,6 +386,8 @@ f32 fitToHex(::Game::EnemyBase* e)
 		}
 		part->setScale(scale);
 		e->mBoundingSphere.mRadius = sphere.mRadius * scale;
+		OSReport("AB SCALE enemyId=%d sphereR=%d hexR=%d shrink=%d%% scale=%d%%\n", (int)e->getEnemyTypeID(), (int)sphere.mRadius,
+		         (int)sArena.board.radius, (int)(extraShrink((int)e->getEnemyTypeID()) * 100.0f), (int)(scale * 100.0f));
 	}
 	e->mScaleModifier = scale;
 	e->mScale         = Vector3f(scale);

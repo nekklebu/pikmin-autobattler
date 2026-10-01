@@ -1650,6 +1650,10 @@ const Preset kPresets[] = {
 	//    MiniHoudai (2) against BigFoot (5), KumaChappy (4), Rkabuto (5), Hanachirashi (5), DangoMushi (5), Wtank (3).
 	{ 6, 6, { { 53, 1, 24 }, { 56, 1, 22 }, { 66, 1, 17 }, { 70, 1, 26 }, { 34, 1, 23 }, { 78, 1, 10 } },
 	        { { 69, 1, 24 }, { 35, 1, 22 }, { 95, 1, 17 }, { 55, 1, 18 }, { 94, 1, 26 }, { 25, 1, 14 } } },
+	// 6: a boss against a team: Beady Long Legs (Damagumo, 56, 3 star, alone in the front) against
+	//    Red Bulborb (2), Male Sheargrub (13), Yellow Wollywog (17) and Breadbug (38).
+	{ 4, 1, { { 2, 1, 24 }, { 13, 1, 22 }, { 17, 1, 26 }, { 38, 1, 17 }, { 0, 0, 0 }, { 0, 0, 0 } },
+	        { { 56, 3, 24 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } },
 };
 
 enum { PRESET_COUNT = (int)(sizeof(kPresets) / sizeof(kPresets[0])) };

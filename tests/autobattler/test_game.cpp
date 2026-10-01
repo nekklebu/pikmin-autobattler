@@ -1664,7 +1664,7 @@ void testBots()
 
 void testPresets()
 {
-	CHECK_EQ(selfplayPresetCount(), 6);
+	CHECK_EQ(selfplayPresetCount(), 7);
 	// docs/autobattler/selfplay_expected.txt (seed 1): winner, ticks, alive0, alive1, hp0, hp1.
 	static const int kWant[6][6] = {
 		{ 0, 211, 2, 0, 924, 0 },   { 0, 573, 1, 0, 52, 0 },    { 1, 414, 0, 1, 0, 482 },

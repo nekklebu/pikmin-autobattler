@@ -52,8 +52,9 @@ enum {
 	ARENA_EDIT  = 0, // layout edit used when that stage has a layout file, so the map is the same every boot
 	ARENA_SEED  = 1, // the seed of every preset, as in docs/autobattler/selfplay_expected.txt
 
-	// -1: play every preset. 0..5: play only that one (the compare script then reports the others missing).
-	ARENA_ONLY_PRESET = 5,
+	// First preset to play; the arena plays from here to the last preset. 0: all of them
+	// (otherwise the compare script reports the earlier ones missing).
+	ARENA_FIRST_PRESET = 5,
 
 	// 1: puppets are DISPLAYED as 1, 2 and 3 stars in turn (fighter index modulo 3), whatever the preset
 	// says, to check the star scaling on a preset that is all 1-star. Visual only: the fight is unchanged.
@@ -1146,9 +1147,8 @@ void arenaBoot(::Game::VsGameSection* section)
 	// Set once per boot: the floor reloads between presets keep these.
 	sArena.preset      = 0;
 	sArena.presetCount = selfplayPresetCount();
-	if (ARENA_ONLY_PRESET >= 0 && ARENA_ONLY_PRESET < sArena.presetCount) {
-		sArena.preset      = ARENA_ONLY_PRESET; // the one preset, then done
-		sArena.presetCount = ARENA_ONLY_PRESET + 1;
+	if (ARENA_FIRST_PRESET > 0 && ARENA_FIRST_PRESET < sArena.presetCount) {
+		sArena.preset = ARENA_FIRST_PRESET; // skip the earlier presets
 	}
 	for (int i = 0; i < RESULT_SLOTS; i++) {
 		sArena.results[i].done = 0;

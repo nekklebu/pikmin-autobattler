@@ -71,6 +71,10 @@ enum {
 	// is tiny on screen shows which method really changes the drawn size.
 	ARENA_SCALE_TEST = 0,
 
+	// 1: scale sweep. Every puppet's scale is multiplied by 100%, 50%, 25%, 10% in turn (one second each,
+	// repeating), every frame, so a model that never changes size on screen ignores mScale.
+	ARENA_SCALE_SWEEP = 1,
+
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
 	//    in turn. Fallback if the floor reload between presets misbehaves; needs the
@@ -227,6 +231,7 @@ struct Puppet {
 	int anim;         // current anim index, -1 before the first
 	int attackFrames; // > 0 while an attack anim plays
 	int deathFrames;  // >= 0 once dying
+	f32 baseScale;    // the fitted scale, for the sweep (0: not read yet)
 };
 
 struct Board {
@@ -619,6 +624,7 @@ void spawnPuppet(int fighter)
 	p->anim         = -1;
 	p->attackFrames = 0;
 	p->deathFrames  = -1;
+	p->baseScale    = 0.0f;
 
 	const Data* data = c->data;
 	if (!data || f->type < 0 || f->type >= data->unitCount) {
@@ -922,8 +928,38 @@ void drawLabels(Graphics& gfx)
 	}
 }
 
+void sweepScales()
+{
+	static int sweepFrame = 0;
+	static const f32 kSteps[4] = { 1.0f, 0.5f, 0.25f, 0.1f };
+	int step = (sweepFrame / TICKS_PER_SECOND) % 4;
+	if (sweepFrame % TICKS_PER_SECOND == 0) {
+		OSReport("AB SWEEP frame=%d factor=%d%%\n", sweepFrame, (int)(kSteps[step] * 100.0f));
+	}
+	sweepFrame++;
+	Combat* c = &sArena.combat;
+	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
+		Puppet* p = &sArena.puppets[i];
+		if (!p->enemy) {
+			continue;
+		}
+		if (p->baseScale <= 0.0f) {
+			p->baseScale = p->enemy->mScaleModifier;
+		}
+		f32 sc                    = p->baseScale * kSteps[step];
+		p->enemy->mScaleModifier = sc;
+		p->enemy->mScale         = Vector3f(sc);
+		if (p->enemy->mCollTree && p->enemy->mCollTree->mPart) {
+			p->enemy->mCollTree->mPart->setScale(sc);
+		}
+	}
+}
+
 void animatePuppets()
 {
+	if (ARENA_SCALE_SWEEP) {
+		sweepScales();
+	}
 	Combat* c = &sArena.combat;
 	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
 		Puppet* p = &sArena.puppets[i];

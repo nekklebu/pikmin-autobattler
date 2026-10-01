@@ -944,7 +944,11 @@ struct ArenaState : public ::Game::VsGame::State {
 	{
 		::Game::gameSystem->setFlag(::Game::GAMESYS_IsGameWorldActive);
 		::Game::gameSystem->setFlag(::Game::GAMESYS_IsPlaying);
-		Screen::gGame2DMgr->startFadeBG_Floor(); // closes the VS loading screen
+		// The VS loading screen. startFadeBG_Floor only fades its black backdrop (ObjFloor::drawBG);
+		// the name and rules panels stay at full alpha until the scene ends. The stock VS GameState
+		// replaces the scene by opening the HUD, which we never do, so end it with its fade-out.
+		Screen::gGame2DMgr->startFadeBG_Floor();
+		Screen::gGame2DMgr->close_Floor();
 		for (int i = 0; i < ENEMY_ID_COUNT; i++) {
 			sArena.animWarned[i] = 0;
 		}

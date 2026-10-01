@@ -27,13 +27,18 @@
 #include "Game/enemyInfo.h"
 #include "Game/generalEnemyMgr.h"
 #include "JSystem/J2D/J2DPrint.h"
+#include "JSystem/J3D/J3DJoint.h"
+#include "JSystem/J3D/J3DModel.h"
 #include "JSystem/JFramework/JFWSystem.h"
 #include "JSystem/JKernel/JKRHeap.h"
 #include "JSystem/JUtility/TColor.h"
 #include "Screen/Game2DMgr.h"
 #include "SysShape/AnimMgr.h"
 #include "SysShape/Animator.h"
+#include "SysShape/Joint.h"
+#include "SysShape/Model.h"
 #include "Sys/Sphere.h"
+#include "Matrixf.h"
 
 // Self-play arena: plays every self-play preset of the rules core with
 // puppeted Pikmin 2 enemies on a VS stage, one core tick per game frame, and
@@ -63,17 +68,9 @@ enum {
 	// says, to check the star scaling on a preset that is all 1-star. Visual only: the fight is unchanged.
 	ARENA_DEMO_STARS = 1,
 
-	// 1: a text label over every puppet: fighter number, enemy name, side (A/B) and scale in percent.
+	// 1: a text label over every puppet: fighter number, enemy name, side (A/B) and the scale in percent
+	// read back from the model matrix the next draw uses.
 	ARENA_LABELS = 1,
-
-	// 1: scale experiment, ignores the normal sizing. Fighters 0-3 are shrunk to 2% with mScale only,
-	// fighters 4-7 with the J3D model's base scale only, fighters 8-11 with both. Whichever group
-	// is tiny on screen shows which method really changes the drawn size.
-	ARENA_SCALE_TEST = 0,
-
-	// 1: scale sweep. Every puppet's scale is multiplied by 100%, 50%, 25%, 10% in turn (one second each,
-	// repeating), every frame, so a model that never changes size on screen ignores mScale.
-	ARENA_SCALE_SWEEP = 1,
 
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
@@ -86,6 +83,8 @@ enum {
 	DEATH_MAX_FRAMES  = 75,                   // the carcass is removed at the end of the dead anim or after this
 	ATTACK_MAX_FRAMES = 90,                   // an attack anim stops blocking walk and idle after this
 	LEAP_TICKS        = 8,                    // glide for hex changes without EV_MOVE (leap)
+	HIT_FRAMES        = 8,                    // length of the squash-and-stretch wobble on EV_DAMAGE
+	FIGHT_LOG_TICK    = 90,                   // one AB PUPPET read-back in the fight, at this core tick
 
 	ENEMY_HEAP_RESERVE = 0x180000, // left in the section heap while the enemy heap is filled
 	ENEMY_HEAP_MAX     = 0xC00000, // upper bound of the enemy heap request; the unused part is given back
@@ -101,8 +100,12 @@ const f32 kHexRadiusMax     = 40.0f;
 const f32 kBoardShare       = 0.45f; // board depth as a share of the distance between the two onyons
 const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii deep
 const f32 kStarScale        = 0.15f; // a puppet grows by this much per star above the first
-const f32 kModelFill        = 0.3f;  // a puppet's collision radius fills this share of the hex radius
-const f32 kModelScaleMin    = 0.04f; // low on purpose: some giants have collision spheres 5x the hex
+const f32 kModelFill        = 0.85f; // footprint radius as a share of the hex radius: 0.85 x 40 = 34, so about 68 across, the hex width (69)
+const f32 kSkelPad          = 1.25f; // the mesh reaches past the outermost joint by about this factor
+const f32 kMaxHeightInHex   = 2.5f;  // a puppet stands at most this many hex radii tall (long-legged bosses)
+const f32 kModelScaleMin    = 0.03f;
+const f32 kModelScaleMax    = 1.5f; // small enemies are scaled up to fill the hex, but not beyond this
+const f32 kHitWobble        = 0.12f; // squash-and-stretch amplitude on a hit, relative to the puppet's own scale
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
 const f32 kCamDistPerHex    = 26.0f;  // camera distance in hex radii
 const f32 kCamDistMin       = 300.0f;
@@ -231,7 +234,8 @@ struct Puppet {
 	int anim;         // current anim index, -1 before the first
 	int attackFrames; // > 0 while an attack anim plays
 	int deathFrames;  // >= 0 once dying
-	f32 baseScale;    // the fitted scale, for the sweep (0: not read yet)
+	int hitFrames;    // > 0 while the hit wobble plays
+	f32 scale;        // the fitted scale, stars included (mScaleModifier)
 };
 
 struct Board {
@@ -360,8 +364,12 @@ void puppetize(::Game::EnemyBase* e)
 	e->setEmotionNone();
 	e->disableEvent(0, ::Game::EB_Cullable | ::Game::EB_ModelHidden | ::Game::EB_Invulnerable | ::Game::EB_FlickEnabled
 	                       | ::Game::EB_LeaveCarcass | ::Game::EB_NoInterrupt | ::Game::EB_BitterQueued | ::Game::EB_Constrained);
-	e->enableEvent(0, ::Game::EB_Animating | ::Game::EB_LifegaugeVisible | ::Game::EB_DamageAnimEnabled | ::Game::EB_DeathEffectEnabled
-	                      | ::Game::EB_BitterImmune);
+	e->enableEvent(0, ::Game::EB_Animating | ::Game::EB_LifegaugeVisible | ::Game::EB_DeathEffectEnabled | ::Game::EB_BitterImmune);
+	// The engine's hit wobble (EnemyBase::scaleDamageAnim) adds fixed amounts (0.2 XZ, 0.25 Y) to
+	// mScaleModifier, made for scale 1: on a 10% puppet it would flip the model inside out. The arena
+	// plays its own wobble relative to the puppet's scale (applyPuppetScale), so the engine's is off.
+	e->disableEvent(0, ::Game::EB_DamageAnimEnabled | ::Game::EB_TakingDamage | ::Game::EB_SquashOnDamageAnim);
+	e->mDamageAnimTimer = 0.0f;
 	e->disableEvent(1, ::Game::EB2_Earthquake | ::Game::EB2_Stunned | ::Game::EB2_Dropping | ::Game::EB2_DroppingMassZero);
 	e->mTargetVelocity  = Vector3f(0.0f);
 	e->mCurrentVelocity = Vector3f(0.0f);
@@ -369,54 +377,181 @@ void puppetize(::Game::EnemyBase* e)
 	e->resetAnimSpeed();
 }
 
-// Extra shrink for models whose visible size is far beyond their root collision sphere (long
-// legs, long necks, tails). Tune by eye: smaller number, smaller model. Everything else is 1.0.
-f32 extraShrink(int enemyId)
+// ---------------------------------------------------------------------------
+// Puppet size
+//
+// What is drawn is the J3D model's joint world matrices from the last J3DModel::calc() before the
+// draw (the enemy models use immediate matrices, J3DShapeMtxConcatView reads them at draw time).
+// The enemy's own doAnimationCullingOff builds that calc from makeSRT(mScale, rotation, position),
+// so mScale is the drawn size AS LONG AS NOTHING CALCS THE MODEL AGAIN AFTER IT. Creature::setPosition
+// with skipPostProc false does: it rebuilds the matrix with EnemyBase::updateTrMatrix (makeTR, no
+// scale) and calls calc(). The arena used to call it every frame after the enemies animated, so
+// every puppet was drawn at scale 1 whatever mScale said. Positions are now written with
+// setPosition(pos, true) (mPosition only) and the enemy's own animation builds the scaled matrix.
+// docs/autobattler/arena_notes.md, "Puppet scale", has the code references.
+// ---------------------------------------------------------------------------
+
+// Hand tuning on top of the measured size, per enemy id, in percent (100: as measured). Tune from
+// a screenshot: a unit that looks too big gets a smaller number. Ends with NONE.
+struct SizeTune {
+	short enemyId;
+	short percent;
+};
+const SizeTune kSizeTune[] = { { NONE, 100 } };
+
+f32 sizeTune(int enemyId)
 {
-	switch (enemyId) {
-	default: // sizing now uses the LOD radius (the whole model), so no unit needs a correction yet
-		return 1.0f;
+	for (int i = 0; kSizeTune[i].enemyId != NONE; i++) {
+		if (kSizeTune[i].enemyId == enemyId) {
+			return (f32)kSizeTune[i].percent * 0.01f;
+		}
+	}
+	return 1.0f;
+}
+
+// The model's extent at its current mScale, from its joints' world positions, relative to the model origin.
+struct ModelSize {
+	f32 reach;  // largest horizontal distance of a joint from the origin
+	f32 height; // highest joint above the origin
+	f32 jointR; // largest J3D joint bounding radius (logged only: its space is not documented)
+	int joints;
+};
+
+// Runs the enemy's own matrix build (the per-frame one, so IK bosses use their own path) and reads
+// the joint world matrices it produced.
+void measureModel(::Game::EnemyBase* e, ModelSize* out)
+{
+	out->reach  = 0.0f;
+	out->height = 0.0f;
+	out->jointR = 0.0f;
+	out->joints = 0;
+	SysShape::Model* model = e->mModel;
+	if (!model || !model->mJ3dModel || !model->mJoints) {
+		return;
+	}
+	e->doAnimationCullingOff();
+	J3DModel* j3d = model->mJ3dModel;
+	f32 ox        = j3d->mPosMtx[0][3];
+	f32 oy        = j3d->mPosMtx[1][3];
+	f32 oz        = j3d->mPosMtx[2][3];
+	for (int i = 0; i < model->mJointCount; i++) {
+		Matrixf* m = model->mJoints[i].getWorldMatrix();
+		if (!m) {
+			continue;
+		}
+		f32 dx = m->mMatrix.mtxView[0][3] - ox;
+		f32 dy = m->mMatrix.mtxView[1][3] - oy;
+		f32 dz = m->mMatrix.mtxView[2][3] - oz;
+		f32 r  = pikmin2_sqrtf(dx * dx + dz * dz);
+		if (r > out->reach) {
+			out->reach = r;
+		}
+		if (dy > out->height) {
+			out->height = dy;
+		}
+		J3DJoint* jnt = model->mJoints[i].mJ3d;
+		if (jnt && jnt->mBoundingSphereRadius > out->jointR) {
+			out->jointR = jnt->mBoundingSphereRadius;
+		}
+		out->joints++;
 	}
 }
 
-// Scales the model so its collision sphere fits the hex. Returns the scale.
-f32 fitToHex(::Game::EnemyBase* e, int stars)
+// The scale in the model matrix the next draw uses (length of its x axis).
+f32 drawnScale(::Game::EnemyBase* e)
 {
-	f32 scale = 1.0f;
-	if (e->mCollTree && e->mCollTree->mPart) {
-		// Pool objects keep the scale of their last use, so measure at scale 1.
-		// The root part is a sphere for every enemy (EnemyBase::setParameters reads it the same way).
-		CollPart* part = e->mCollTree->mPart;
-		part->setScale(1.0f);
-		Sys::Sphere sphere;
-		part->getSphere(sphere);
-		// The LOD radius (parms "mOffCameraRadius") is meant to enclose the whole model; the root
-		// collision sphere is often several times smaller than the model (giants: 5x). Size from the larger.
-		f32 modelR = e->mCurLodSphere.mRadius;
-		if (modelR < sphere.mRadius) {
-			modelR = sphere.mRadius;
-		}
-		if (modelR > 0.0f) {
-			scale = clampf(kModelFill * extraShrink((int)e->getEnemyTypeID()) * sArena.board.radius / modelR, kModelScaleMin, 1.0f);
-		}
-		part->setScale(scale);
-		e->mBoundingSphere.mRadius = sphere.mRadius * scale;
-		OSReport("AB SCALE enemyId=%d sphereR=%d lodR=%d hexR=%d shrink=%d%% scale=%d%%\n", (int)e->getEnemyTypeID(), (int)sphere.mRadius,
-		         (int)e->mCurLodSphere.mRadius, (int)sArena.board.radius, (int)(extraShrink((int)e->getEnemyTypeID()) * 100.0f), (int)(scale * 100.0f));
+	if (!e->mModel || !e->mModel->mJ3dModel) {
+		return 0.0f;
 	}
-	// Stars make a puppet bigger; applied after the fit, so a 3-star may be a little larger than its hex.
-	scale *= 1.0f + kStarScale * (f32)(stars > 1 ? stars - 1 : 0);
+	J3DModel* j3d = e->mModel->mJ3dModel;
+	f32 x         = j3d->mPosMtx[0][0];
+	f32 y         = j3d->mPosMtx[1][0];
+	f32 z         = j3d->mPosMtx[2][0];
+	return pikmin2_sqrtf(x * x + y * y + z * z);
+}
+
+// Sets the puppet's scale everywhere the engine keeps one.
+void setPuppetScale(::Game::EnemyBase* e, f32 scale)
+{
+	e->mScaleModifier = scale; // scaleDamageAnim, KingChappy::doUpdate and the death effects read this
+	e->mScale         = Vector3f(scale);
 	if (e->mCollTree && e->mCollTree->mPart) {
 		e->mCollTree->mPart->setScale(scale);
 	}
-	e->mScaleModifier = scale;
-	e->mScale         = Vector3f(scale);
+}
+
+// Sizes the puppet so its footprint (joint reach, padded for the mesh) fills about one hex, then
+// applies the stars. Measures at scale 1 (pool objects keep the scale of their last use) and leaves
+// the scaled matrix built, so the first drawn frame already has the right size. Returns the scale.
+f32 fitToHex(::Game::EnemyBase* e, int stars)
+{
+	int enemyId = (int)e->getEnemyTypeID();
+	setPuppetScale(e, 1.0f);
+
+	f32 sphereR = 0.0f;
+	if (e->mCollTree && e->mCollTree->mPart) {
+		// The root part is a sphere for every enemy (EnemyBase::setParameters reads it the same way);
+		// it is usually the bounding sphere of the collision tree.
+		Sys::Sphere sphere;
+		e->mCollTree->mPart->getSphere(sphere);
+		sphereR = sphere.mRadius;
+	}
+	ModelSize size;
+	measureModel(e, &size);
+
+	// Footprint radius: the padded joint reach, or the collision sphere when that is larger (few
+	// joints, or a mesh far past its joints).
+	f32 modelR = size.reach * kSkelPad;
+	if (modelR < sphereR) {
+		modelR = sphereR;
+	}
+	f32 hexR  = sArena.board.radius;
+	f32 tune  = sizeTune(enemyId);
+	f32 scale = 1.0f;
+	if (modelR > 1.0f) {
+		scale = kModelFill * hexR * tune / modelR;
+	}
+	if (size.height * scale > kMaxHeightInHex * hexR && size.height > 1.0f) {
+		scale = kMaxHeightInHex * hexR / size.height;
+	}
+	f32 fit = clampf(scale, kModelScaleMin, kModelScaleMax);
+
+	// Stars make a puppet bigger; applied after the fit, so a 3-star may be a little larger than its hex.
+	scale = fit * (1.0f + kStarScale * (f32)(stars > 1 ? stars - 1 : 0));
+	setPuppetScale(e, scale);
+	e->mBoundingSphere.mRadius = sphereR * scale;
+	e->doAnimationCullingOff(); // bake the scaled matrix now
+
+	OSReport("AB SCALE enemyId=%d sphereR=%d lodR=%d reach=%d height=%d joints=%d jointR=%d hexR=%d tune=%d%% fit=%d%% stars=%d "
+	         "scale=%d%% drawn=%d%%\n",
+	         enemyId, (int)sphereR, (int)e->mCurLodSphere.mRadius, (int)size.reach, (int)size.height, size.joints, (int)size.jointR,
+	         (int)hexR, (int)(tune * 100.0f), (int)(fit * 100.0f), stars, (int)(scale * 100.0f), (int)(drawnScale(e) * 100.0f));
 	return scale;
 }
 
-// The leg-walking bosses build their leg joints from unit-length axes, so their legs ignore the
-// body's mScale. IKSystemMgr::checkJointScaleOn keeps the legs' scale (the game uses it for the
-// scalable BigTreasure); the three bosses never switch it on themselves.
+// Each frame: the fitted scale, with the hit wobble on top (relative to the puppet's own scale).
+// Written after the enemies animated, so their next doAnimationCullingOff draws it.
+void applyPuppetScale(Puppet* p)
+{
+	::Game::EnemyBase* e = p->enemy;
+	f32 sx               = p->scale;
+	f32 sy               = p->scale;
+	if (p->hitFrames > 0) {
+		f32 t = (f32)(HIT_FRAMES - p->hitFrames) / (f32)HIT_FRAMES;
+		f32 w = kHitWobble * sinf(TAU * t) * (1.0f - t);
+		sx    = p->scale * (1.0f - w);
+		sy    = p->scale * (1.0f + 1.25f * w);
+		p->hitFrames--;
+	}
+	e->mScaleModifier = p->scale;
+	e->mScale         = Vector3f(sx, sy, sx);
+}
+
+// The leg-walking bosses only rebuild their leg joints by IK (from unit-length axes, ignoring the
+// body's mScale) once IKSystemBase::mIsIKEnabled is set by startProgramedIK, which only their
+// Land state calls. Puppets never enter it, so their legs are plain animated joints and scale with
+// the body. Kept as insurance: IKSystemMgr::checkJointScaleOn makes the IK keep the joints' scale
+// (the game uses it for the scalable BigTreasure) should IK ever be switched on.
 void scaleIkLegs(::Game::EnemyBase* e, int enemyId)
 {
 	::Game::IKSystemMgr* ik = nullptr;
@@ -624,7 +759,8 @@ void spawnPuppet(int fighter)
 	p->anim         = -1;
 	p->attackFrames = 0;
 	p->deathFrames  = -1;
-	p->baseScale    = 0.0f;
+	p->hitFrames    = 0;
+	p->scale        = 1.0f;
 
 	const Data* data = c->data;
 	if (!data || f->type < 0 || f->type >= data->unitCount) {
@@ -671,23 +807,6 @@ void spawnPuppet(int fighter)
 	}
 	e->init(nullptr);
 	puppetize(e);
-	int shownStars = ARENA_DEMO_STARS ? 1 + (fighter % 3) : (int)f->stars;
-	f32 scale      = fitToHex(e, shownStars);
-	scaleIkLegs(e, enemyId);
-	if (ARENA_SCALE_TEST) {
-		int group = fighter / 4;
-		f32 tiny  = 0.02f;
-		f32 sc    = (group == 1) ? 1.0f : tiny; // mScale for groups 0 and 2
-		e->mScaleModifier = sc;
-		e->mScale         = Vector3f(sc);
-		if (e->mCollTree && e->mCollTree->mPart) {
-			e->mCollTree->mPart->setScale(sc);
-		}
-		if (group >= 1 && e->mModel && e->mModel->mJ3dModel) {
-			e->mModel->mJ3dModel->setBaseScale(tiny, tiny, tiny);
-		}
-		OSReport("AB SCALE TEST fighter=%d group=%d mScale=%d%% baseScale=%s\n", fighter, group, (int)(sc * 100.0f), group >= 1 ? "2%" : "100%");
-	}
 
 	p->enemy   = e;
 	p->anims   = findAnimSet(enemyId);
@@ -700,11 +819,18 @@ void spawnPuppet(int fighter)
 	p->fromZ   = pos.z;
 	p->faceDir = dir;
 
+	// Position only (skipPostProc): setPosition(pos, false) would rebuild the model matrix without
+	// the scale (EnemyBase::updateTrMatrix is makeTR). fitToHex builds the scaled one.
 	e->updateFaceDir(dir);
-	e->setPosition(pos, false);
+	e->setPosition(pos, true);
 	e->mMaxHealth = (f32)f->maxHp;
 	e->mHealth    = (f32)f->hp;
 	playMotion(p, p->anims->idle);
+
+	int shownStars = ARENA_DEMO_STARS ? 1 + (fighter % 3) : (int)f->stars;
+	f32 scale      = fitToHex(e, shownStars);
+	p->scale       = scale;
+	scaleIkLegs(e, enemyId);
 	sArena.spawned++;
 
 	OSReport("AB SPAWN OK preset=%d fighter=%d stars=%d scale=%d%%\n", sArena.preset, fighter, shownStars, (int)(scale * 100.0f));
@@ -841,7 +967,7 @@ void handleEvent(const Event& ev)
 	case EV_DAMAGE: {
 		Puppet* p = puppetOf(ev.b);
 		if (p && p->deathFrames < 0) {
-			p->enemy->addDamage(0.0f, 0.0f); // the squash-and-stretch hit wobble; health comes from the core
+			p->hitFrames = HIT_FRAMES; // the squash-and-stretch hit wobble (applyPuppetScale); health comes from the core
 		}
 		break;
 	}
@@ -885,8 +1011,9 @@ void stepFight()
 	}
 }
 
-// Where each puppet should be (our target) against where the engine has it, and the scale the
-// engine holds, to see whether something overwrites the position or the scale. All in whole units.
+// Where each puppet should be (our target) against where the engine has it, the scale the engine
+// holds, and the scale and position in the model matrix the next draw uses (drawn, drawnAt), to see
+// whether something overwrites the position or the scale. All in whole units.
 void logPuppets(int frame)
 {
 	Combat* c = &sArena.combat;
@@ -896,10 +1023,19 @@ void logPuppets(int frame)
 			continue;
 		}
 		::Game::EnemyBase* e = p->enemy;
-		OSReport("AB PUPPET frame=%d fighter=%d enemyId=%d want=%d,%d,%d got=%d,%d,%d scaleXYZ=%d,%d,%d%% modifier=%d%% bound=%d\n", frame, i,
-		         p->enemyId, (int)p->x, (int)p->y, (int)p->z, (int)e->mPosition.x, (int)e->mPosition.y, (int)e->mPosition.z,
+		f32 dx = 0.0f;
+		f32 dy = 0.0f;
+		f32 dz = 0.0f;
+		if (e->mModel && e->mModel->mJ3dModel) {
+			dx = e->mModel->mJ3dModel->mPosMtx[0][3];
+			dy = e->mModel->mJ3dModel->mPosMtx[1][3];
+			dz = e->mModel->mJ3dModel->mPosMtx[2][3];
+		}
+		OSReport("AB PUPPET frame=%d fighter=%d enemyId=%d want=%d,%d,%d got=%d,%d,%d scaleXYZ=%d,%d,%d%% modifier=%d%% bound=%d drawn=%d%% "
+		         "drawnAt=%d,%d,%d\n",
+		         frame, i, p->enemyId, (int)p->x, (int)p->y, (int)p->z, (int)e->mPosition.x, (int)e->mPosition.y, (int)e->mPosition.z,
 		         (int)(e->mScale.x * 100.0f), (int)(e->mScale.y * 100.0f), (int)(e->mScale.z * 100.0f), (int)(e->mScaleModifier * 100.0f),
-		         (int)e->mBoundingSphere.mRadius);
+		         (int)e->mBoundingSphere.mRadius, (int)(drawnScale(e) * 100.0f), (int)dx, (int)dy, (int)dz);
 	}
 }
 
@@ -924,42 +1060,14 @@ void drawLabels(Graphics& gfx)
 		}
 		Vector3f pos = p->enemy->mPosition;
 		pos.y += 40.0f;
-		gfx.perspPrintf(info, pos, "%d %s %c %d%%", i, enemyName(p->enemyId), c->fighters[i].side ? 'B' : 'A', (int)(p->enemy->mScale.x * 100.0f));
-	}
-}
-
-void sweepScales()
-{
-	static int sweepFrame = 0;
-	static const f32 kSteps[4] = { 1.0f, 0.5f, 0.25f, 0.1f };
-	int step = (sweepFrame / TICKS_PER_SECOND) % 4;
-	if (sweepFrame % TICKS_PER_SECOND == 0) {
-		OSReport("AB SWEEP frame=%d factor=%d%%\n", sweepFrame, (int)(kSteps[step] * 100.0f));
-	}
-	sweepFrame++;
-	Combat* c = &sArena.combat;
-	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
-		Puppet* p = &sArena.puppets[i];
-		if (!p->enemy) {
-			continue;
-		}
-		if (p->baseScale <= 0.0f) {
-			p->baseScale = p->enemy->mScaleModifier;
-		}
-		f32 sc                    = p->baseScale * kSteps[step];
-		p->enemy->mScaleModifier = sc;
-		p->enemy->mScale         = Vector3f(sc);
-		if (p->enemy->mCollTree && p->enemy->mCollTree->mPart) {
-			p->enemy->mCollTree->mPart->setScale(sc);
-		}
+		// The scale in the model matrix the next draw uses, not just mScale.
+		gfx.perspPrintf(info, pos, "%d %s %c %d%%", i, enemyName(p->enemyId), c->fighters[i].side ? 'B' : 'A',
+		                (int)(drawnScale(p->enemy) * 100.0f));
 	}
 }
 
 void animatePuppets()
 {
-	if (ARENA_SCALE_SWEEP) {
-		sweepScales();
-	}
 	Combat* c = &sArena.combat;
 	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
 		Puppet* p = &sArena.puppets[i];
@@ -973,6 +1081,8 @@ void animatePuppets()
 			p->enemy = nullptr;
 			continue;
 		}
+
+		applyPuppetScale(p);
 
 		if (p->deathFrames >= 0) {
 			p->deathFrames++;
@@ -1001,9 +1111,12 @@ void animatePuppets()
 			p->z = p->fromZ + (sArena.board.hz[hex] - p->fromZ) * t;
 		}
 
+		// Position only. setPosition(pos, false) would rebuild the model matrix here, after the enemy's
+		// own animation, with makeTR and no scale, and that unscaled calc is what the next draw shows.
+		// The enemy's doAnimationCullingOff next frame builds the matrix from mPosition and mScale.
 		Vector3f pos(p->x, p->y, p->z);
 		e->updateFaceDir(p->faceDir);
-		e->setPosition(pos, false);
+		e->setPosition(pos, true);
 		e->mTargetVelocity  = Vector3f(0.0f);
 		e->mCurrentVelocity = Vector3f(0.0f);
 
@@ -1066,6 +1179,9 @@ void arenaUpdate(::Game::VsGameSection* section)
 	case PHASE_FIGHT:
 		stepFight();
 		animatePuppets();
+		if (sArena.phase == PHASE_FIGHT && sArena.combat.tick == FIGHT_LOG_TICK) {
+			logPuppets(INTRO_FRAMES + FIGHT_LOG_TICK);
+		}
 		break;
 
 	case PHASE_HOLD:

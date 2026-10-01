@@ -59,7 +59,7 @@ Recommended puppeting:
 3. Set `e->hardConstraintOn()`, which sets `EB_HardConstrained` and mass 0 (`enemyBase.cpp:3343`). `LivingState::simulation` (line 410) then skips `collisionMapAndPlat`, so nothing moves the position. `onInit` calls `resetEvents()`, so apply flags after `init`.
 4. `e->setAtari(false)` (virtual on Creature). `Creature::checkCollision` (`src/plugProjectKandoU/creature.cpp:616`) returns early if either side is not atari. This stops enemy-enemy, Pikmin and Navi collisions. Ujia and Tobi Stay states do the same.
 5. Also `e->setEmotionNone()` (avoids battle BGM and Navi bitter auto-targeting), `disableEvent(0, EB_Cullable)` (keeps update and animation running off-camera; Ujia does this), and `enableEvent(0, EB_Animating)`. Without `EB_Animating`, `State::animation` (`enemyBase.cpp:72`) takes `doAnimationCullingOn` and the model does not animate.
-6. Each frame write `e->mPosition` (or `setPosition(p,false)`, which also recalculates the model) and `e->updateFaceDir(rad)` (sets `mFaceDir` and `mRotation.y`). `doAnimationCullingOff` (line 1689) rebuilds the model matrix from `mScale`, `mRotation + mDamageAnimRotation + mStunAnimRotation` and `mPosition`.
+6. Each frame write `e->mPosition` with `setPosition(p, true)` and `e->updateFaceDir(rad)` (sets `mFaceDir` and `mRotation.y`). `doAnimationCullingOff` (line 1689) rebuilds the model matrix from `mScale`, `mRotation + mDamageAnimRotation + mStunAnimRotation` and `mPosition`. Do NOT use `setPosition(p, false)` after the enemies animate: it rebuilds the matrix with `updateTrMatrix` (`makeTR`, no scale) and recalculates the model, and that unscaled calc is what gets drawn (`docs/autobattler/arena_notes.md`, "Puppet scale").
 7. Keep y at or above -500. `Creature::checkHell` (`creature.cpp:523`) silently kills anything lower, through `gotoHell`.
 
 Per-type bring-up problems:
@@ -122,6 +122,8 @@ Per-type bring-up problems:
 - `AppearState::cleanup` resets `mScale` to 1, but that state is never entered with birth type 0.
 - Per-type shadow sizes are fixed (for example Kochappy 10), so shadows likely do not scale (unsure).
 - For hex sizing, read `e->mBoundingSphere.mRadius` (set in `setParameters`, before any scaling) and multiply by the scale.
+- The drawn size is the scale in `mModel->mJ3dModel->mPosMtx` after the last `calc()` before the draw, not `mScale` itself. Anything that recalculates the model after the enemy's own animation (`Creature::setPosition(p, false)`, a direct `calc()`) without the scale wins. Sizing from the joints: run `doAnimationCullingOff()` at scale 1 and read `mModel->mJoints[i].getWorldMatrix()` (the arena's `fitToHex`).
+- `scaleDamageAnim` adds fixed amounts (parms `fp02`/`fp03`, 0.2/0.25) to `mScaleModifier`, so `addDamage` wobbles a small enemy far out of proportion.
 
 ## Sections and arenas
 

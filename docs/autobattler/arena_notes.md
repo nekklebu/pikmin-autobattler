@@ -73,12 +73,14 @@ keeps it across reloads. Only the last preset's puppets are killed (quietly).
 - **Puppet**: the start state's `cleanup` runs, then `mCurrentLifecycleState` becomes an
   empty `EnemyFSMState` (id -1), so every per-type `mFsm->exec` does nothing. Also
   `hardConstraintOn`, `setAtari(false)`, `setEmotionNone`, not cullable, model shown,
-  animating, life gauge on. Scaled so its collision sphere is 90% of the hex radius (15-100%).
-  Position, facing and health are written every frame from the core.
+  animating, life gauge on, the engine's hit wobble off. Sized to about one hex (see "Puppet
+  scale" below). Position (`setPosition(pos, true)`, never `false`), facing and health are
+  written every frame from the core.
 - **Events**: `EV_MOVE` glides between hex centres over the event's ticks with the walk
   anim; `EV_ATTACK` and `EV_CAST` face the target and play the attack anim; `EV_CAST` leap and
-  any other hex change glide over 8 ticks; `EV_DAMAGE` is `addDamage(0, 0)` (the game's
-  squash-and-stretch wobble; there is no colour flash in the engine); `EV_DIE` plays the dead
+  any other hex change glide over 8 ticks; `EV_DAMAGE` plays the arena's own squash-and-stretch
+  wobble, relative to the puppet's scale (not `addDamage(0, 0)`: the engine's wobble adds fixed
+  amounts made for scale 1, `enemyBase.cpp:2483-2493`); `EV_DIE` plays the dead
   anim with `deathProcedure()` and, when it ends (at most 75 frames),
   `kill(EnemyKillArg(NotKilledByPlayer | LeaveNoCarcass))`, which gives the ghost and no
   carcass. Teardown kills quietly (`DisableDeathEffects`).
@@ -86,6 +88,67 @@ keeps it across reloads. Only the last preset's puppets are killed (quietly).
   `include/Game/Entities/*.h`. Every index is checked with `AnimMgr::getAnimByID` first; a
   missing one is logged once (`AB ANIM MISSING`) and skipped instead of panicking.
 - **RNG**: the arena never calls `rand()`. The enemies' own code still may (effects).
+
+## Puppet scale
+
+### Why the size never changed (fixed)
+
+For many builds the puppets were drawn at their natural size whatever scale was logged. The cause
+was the arena's own per-frame `e->setPosition(pos, false)`:
+
+1. The enemy's draw is the J3D model's joint world matrices from the **last** `J3DModel::calc()`
+   before the draw. Enemy models load with `J3DMLF_UseImmediateMtx`
+   (`enemyMgrBase.cpp:589`; the per-type `doLoadBmd` flags `0x...30` include it too), so their
+   shapes are `J3DShapeMtxConcatView` (`J3DShapeFactory.cpp:67-79`), which read the world
+   matrices at draw time (`J3DShapeMtx.cpp:307-312`, `:483`). `J3DModel::calc` builds them from
+   `mPosMtx` (`J3DModel.cpp:615`).
+2. The enemy's own `doAnimationCullingOff` builds `mPosMtx` from `makeSRT(mScale, rotation,
+   position)` and calls `calc()` (`enemyBase.cpp:1710-1715`; Damagumo, BigFoot, Houdai do the
+   same with their IK centre: `Damagumo.cpp:132-139, 413-418`). So `mScale` does reach the model.
+3. But `Creature::setPosition(pos, false)` (`creature.cpp:108-127`) calls `updateTrMatrix()`,
+   which for enemies is `makeTR(mPosition, rotation)`, **no scale** (`enemyBase.cpp:1524-1528`),
+   copies it into `mPosMtx` and calls `calc()` again.
+4. Frame order: `Section::main` draws, then updates (`section.cpp:184-189`); in the update the
+   arena state runs `BaseGameSection::doUpdate()` (enemies animate with their scale) and **then**
+   `arenaUpdate`, whose `animatePuppets` called `setPosition(pos, false)` on every live puppet
+   (`abArena.cpp`, `ArenaState::exec`). So the last calc before every draw was the unscaled one.
+   `mScale` itself was never touched, which is why the `AB SCALE` and `AB PUPPET` values looked right.
+
+Consequences that match what was seen: every scale from 4% to 100% looked the same; the
+leg-walking bosses were not special (their IK never runs on puppets: `startProgramedIK` is only
+called from their Land state's cleanup, `DamagumoState.cpp:200`, `BigFootState.cpp:189`,
+`HoudaiState.cpp:223`, and `IKSystemBase::makeMatrix` returns at once without it,
+`IKSystemBase.cpp:169`); a dying puppet (which skips the position write) would snap to its real
+scale. The J3D base scale (`setBaseScale`) is used by every calc, including the unscaled one
+(`J3DModel.cpp:615`, `J3DJoint.cpp:19-21`); the 281dd16 experiment's report (base scale did
+nothing, mScale 2% hid most models) does not fit this code in either direction, so treat that
+report as unreliable rather than as evidence.
+
+The fix: positions are written with `setPosition(pos, true)` (mPosition only), and the enemy's
+own animation builds the scaled matrix the next frame. Never call `setPosition(pos, false)`,
+`J3DModel::calc()` or anything else that rebuilds `mPosMtx` on a puppet after the enemies animate.
+
+The engine's hit wobble (`scaleDamageAnim`, `enemyBase.cpp:2483-2493`) adds fixed amounts
+(0.2 XZ, 0.25 Y by default) to `mScaleModifier`: on a 10% puppet that turns the model inside out.
+The arena turns `EB_DamageAnimEnabled` off and plays its own wobble relative to the puppet's scale.
+
+### How the size is chosen
+
+`fitToHex` at spawn, after `init`, `puppetize`, the position and the idle motion:
+
+- Sets scale 1 and runs the enemy's own `doAnimationCullingOff` (the same path the per-frame
+  draw uses, IK bosses included), then reads every joint's world matrix: **reach** is the largest
+  horizontal distance of a joint from the model origin, **height** the highest joint.
+- Footprint radius = max(reach x 1.25 for the mesh past the joints, root collision sphere radius).
+  The LOD radius is logged only (it is a culling radius, not the model's size).
+- scale = 0.85 x hex radius x tune / footprint, capped so the model is at most 2.5 hex radii tall,
+  clamped to 3%-150%, then x (1 + 0.15 per star above the first).
+- `kSizeTune` (per enemy id, percent) adjusts single models by eye; it starts empty.
+- Sets `mScaleModifier`, `mScale`, the root collision part scale, and bakes the scaled matrix.
+
+Log: `AB SCALE enemyId=.. sphereR=.. lodR=.. reach=.. height=.. joints=.. jointR=.. hexR=..
+tune=..% fit=..% stars=.. scale=..% drawn=..%`. `drawn` (also in `AB PUPPET`, with `drawnAt`,
+and in the labels) is read back from the model matrix the next draw uses; it must equal the scale.
 
 ## Log lines (OSReport)
 

@@ -59,6 +59,9 @@ enum {
 	// says, to check the star scaling on a preset that is all 1-star. Visual only: the fight is unchanged.
 	ARENA_DEMO_STARS = 1,
 
+	// 1: a text label over every puppet: fighter number, enemy name, side (A/B) and scale in percent.
+	ARENA_LABELS = 1,
+
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
 	//    in turn. Fallback if the floor reload between presets misbehaves; needs the
@@ -855,6 +858,31 @@ void logPuppets(int frame)
 	}
 }
 
+// World-space text over each puppet, the way the game labels generators and cave items.
+void drawLabels(Graphics& gfx)
+{
+	Combat* c = &sArena.combat;
+	Viewport* vp = gfx.getViewport(PLAYER1_VIEWPORT);
+	if (!vp) {
+		return;
+	}
+	gfx.initPrimDraw(nullptr);
+	PerspPrintfInfo info;
+	info.mScale = 0.6f;
+	info.mColorA.set(255, 255, 80, 255);
+	info.mColorB.set(255, 160, 0, 255);
+	gfx.initPerspPrintf(vp);
+	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
+		Puppet* p = &sArena.puppets[i];
+		if (!p->enemy) {
+			continue;
+		}
+		Vector3f pos = p->enemy->mPosition;
+		pos.y += 40.0f;
+		gfx.perspPrintf(info, pos, "%d %s %c %d%%", i, enemyName(p->enemyId), c->fighters[i].side ? 'B' : 'A', (int)(p->enemy->mScale.x * 100.0f));
+	}
+}
+
 void animatePuppets()
 {
 	Combat* c = &sArena.combat;
@@ -1063,6 +1091,9 @@ struct ArenaState : public ::Game::VsGame::State {
 
 	virtual void pre2dDraw(Graphics& gfx, ::Game::VsGameSection* section)
 	{
+		if (ARENA_LABELS && sArena.phase != PHASE_IDLE) {
+			drawLabels(gfx);
+		}
 		if (!JFWSystem::systemFont || sArena.phase == PHASE_IDLE) {
 			return;
 		}

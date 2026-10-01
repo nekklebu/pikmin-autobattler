@@ -52,6 +52,13 @@ enum {
 	ARENA_EDIT  = 0, // layout edit used when that stage has a layout file, so the map is the same every boot
 	ARENA_SEED  = 1, // the seed of every preset, as in docs/autobattler/selfplay_expected.txt
 
+	// -1: play every preset. 0..5: play only that one (the compare script then reports the others missing).
+	ARENA_ONLY_PRESET = 5,
+
+	// 1: puppets are DISPLAYED as 1, 2 and 3 stars in turn (fighter index modulo 3), whatever the preset
+	// says, to check the star scaling on a preset that is all 1-star. Visual only: the fight is unchanged.
+	ARENA_DEMO_STARS = 1,
+
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
 	//    in turn. Fallback if the floor reload between presets misbehaves; needs the
@@ -77,6 +84,7 @@ const f32 kHexRadiusMin     = 20.0f;
 const f32 kHexRadiusMax     = 40.0f;
 const f32 kBoardShare       = 0.45f; // board depth as a share of the distance between the two onyons
 const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii deep
+const f32 kStarScale        = 0.15f; // a puppet grows by this much per star above the first
 const f32 kModelFill        = 0.75f; // a puppet's collision radius fills this share of the hex radius
 const f32 kModelScaleMin    = 0.15f;
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
@@ -371,7 +379,7 @@ f32 extraShrink(int enemyId)
 }
 
 // Scales the model so its collision sphere fits the hex. Returns the scale.
-f32 fitToHex(::Game::EnemyBase* e)
+f32 fitToHex(::Game::EnemyBase* e, int stars)
 {
 	f32 scale = 1.0f;
 	if (e->mCollTree && e->mCollTree->mPart) {
@@ -388,6 +396,11 @@ f32 fitToHex(::Game::EnemyBase* e)
 		e->mBoundingSphere.mRadius = sphere.mRadius * scale;
 		OSReport("AB SCALE enemyId=%d sphereR=%d hexR=%d shrink=%d%% scale=%d%%\n", (int)e->getEnemyTypeID(), (int)sphere.mRadius,
 		         (int)sArena.board.radius, (int)(extraShrink((int)e->getEnemyTypeID()) * 100.0f), (int)(scale * 100.0f));
+	}
+	// Stars make a puppet bigger; applied after the fit, so a 3-star may be a little larger than its hex.
+	scale *= 1.0f + kStarScale * (f32)(stars > 1 ? stars - 1 : 0);
+	if (e->mCollTree && e->mCollTree->mPart) {
+		e->mCollTree->mPart->setScale(scale);
 	}
 	e->mScaleModifier = scale;
 	e->mScale         = Vector3f(scale);
@@ -625,7 +638,8 @@ void spawnPuppet(int fighter)
 	}
 	e->init(nullptr);
 	puppetize(e);
-	f32 scale = fitToHex(e);
+	int shownStars = ARENA_DEMO_STARS ? 1 + (fighter % 3) : (int)f->stars;
+	f32 scale      = fitToHex(e, shownStars);
 
 	p->enemy   = e;
 	p->anims   = findAnimSet(enemyId);
@@ -645,7 +659,7 @@ void spawnPuppet(int fighter)
 	playMotion(p, p->anims->idle);
 	sArena.spawned++;
 
-	OSReport("AB SPAWN OK preset=%d fighter=%d scale=%d%%\n", sArena.preset, fighter, (int)(scale * 100.0f));
+	OSReport("AB SPAWN OK preset=%d fighter=%d stars=%d scale=%d%%\n", sArena.preset, fighter, shownStars, (int)(scale * 100.0f));
 }
 
 void setupPreset()
@@ -1071,6 +1085,10 @@ void arenaBoot(::Game::VsGameSection* section)
 	// Set once per boot: the floor reloads between presets keep these.
 	sArena.preset      = 0;
 	sArena.presetCount = selfplayPresetCount();
+	if (ARENA_ONLY_PRESET >= 0 && ARENA_ONLY_PRESET < sArena.presetCount) {
+		sArena.preset      = ARENA_ONLY_PRESET; // the one preset, then done
+		sArena.presetCount = ARENA_ONLY_PRESET + 1;
+	}
 	for (int i = 0; i < RESULT_SLOTS; i++) {
 		sArena.results[i].done = 0;
 	}

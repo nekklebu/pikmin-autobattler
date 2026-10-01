@@ -65,7 +65,7 @@ enum {
 	// 1: scale experiment, ignores the normal sizing. Fighters 0-3 are shrunk to 2% with mScale only,
 	// fighters 4-7 with the J3D model's base scale only, fighters 8-11 with both. Whichever group
 	// is tiny on screen shows which method really changes the drawn size.
-	ARENA_SCALE_TEST = 1,
+	ARENA_SCALE_TEST = 0,
 
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
@@ -93,7 +93,7 @@ const f32 kHexRadiusMax     = 40.0f;
 const f32 kBoardShare       = 0.45f; // board depth as a share of the distance between the two onyons
 const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii deep
 const f32 kStarScale        = 0.15f; // a puppet grows by this much per star above the first
-const f32 kModelFill        = 0.4f;  // a puppet's collision radius fills this share of the hex radius
+const f32 kModelFill        = 0.8f;  // a puppet's collision radius fills this share of the hex radius
 const f32 kModelScaleMin    = 0.04f; // low on purpose: some giants have collision spheres 5x the hex
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
 const f32 kCamDistPerHex    = 26.0f;  // camera distance in hex radii
@@ -365,23 +365,7 @@ void puppetize(::Game::EnemyBase* e)
 f32 extraShrink(int enemyId)
 {
 	switch (enemyId) {
-	case ::Game::EnemyTypeID::EnemyID_Damagumo: // Beady Long Legs
-		return 0.45f;
-	case ::Game::EnemyTypeID::EnemyID_BigFoot: // Raging Long Legs
-		return 0.4f;
-	case ::Game::EnemyTypeID::EnemyID_Houdai: // Man-at-Legs
-		return 0.5f;
-	case ::Game::EnemyTypeID::EnemyID_KingChappy: // Emperor Bulblax
-		return 0.6f;
-	case ::Game::EnemyTypeID::EnemyID_SnakeWhole: // Pileated Snagret
-		return 0.5f;
-	case ::Game::EnemyTypeID::EnemyID_SnakeCrow: // Burrowing Snagret
-		return 0.6f;
-	case ::Game::EnemyTypeID::EnemyID_DangoMushi: // Segmented Crawbster
-		return 0.6f;
-	case ::Game::EnemyTypeID::EnemyID_Hanachirashi: // Withering Blowhog
-		return 0.7f;
-	default:
+	default: // sizing now uses the LOD radius (the whole model), so no unit needs a correction yet
 		return 1.0f;
 	}
 }
@@ -397,13 +381,19 @@ f32 fitToHex(::Game::EnemyBase* e, int stars)
 		part->setScale(1.0f);
 		Sys::Sphere sphere;
 		part->getSphere(sphere);
-		if (sphere.mRadius > 0.0f) {
-			scale = clampf(kModelFill * extraShrink((int)e->getEnemyTypeID()) * sArena.board.radius / sphere.mRadius, kModelScaleMin, 1.0f);
+		// The LOD radius (parms "mOffCameraRadius") is meant to enclose the whole model; the root
+		// collision sphere is often several times smaller than the model (giants: 5x). Size from the larger.
+		f32 modelR = e->mCurLodSphere.mRadius;
+		if (modelR < sphere.mRadius) {
+			modelR = sphere.mRadius;
+		}
+		if (modelR > 0.0f) {
+			scale = clampf(kModelFill * extraShrink((int)e->getEnemyTypeID()) * sArena.board.radius / modelR, kModelScaleMin, 1.0f);
 		}
 		part->setScale(scale);
 		e->mBoundingSphere.mRadius = sphere.mRadius * scale;
-		OSReport("AB SCALE enemyId=%d sphereR=%d hexR=%d shrink=%d%% scale=%d%%\n", (int)e->getEnemyTypeID(), (int)sphere.mRadius,
-		         (int)sArena.board.radius, (int)(extraShrink((int)e->getEnemyTypeID()) * 100.0f), (int)(scale * 100.0f));
+		OSReport("AB SCALE enemyId=%d sphereR=%d lodR=%d hexR=%d shrink=%d%% scale=%d%%\n", (int)e->getEnemyTypeID(), (int)sphere.mRadius,
+		         (int)e->mCurLodSphere.mRadius, (int)sArena.board.radius, (int)(extraShrink((int)e->getEnemyTypeID()) * 100.0f), (int)(scale * 100.0f));
 	}
 	// Stars make a puppet bigger; applied after the fit, so a 3-star may be a little larger than its hex.
 	scale *= 1.0f + kStarScale * (f32)(stars > 1 ? stars - 1 : 0);

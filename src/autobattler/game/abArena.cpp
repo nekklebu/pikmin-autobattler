@@ -77,7 +77,7 @@ const f32 kHexRadiusMin     = 20.0f;
 const f32 kHexRadiusMax     = 40.0f;
 const f32 kBoardShare       = 0.45f; // board depth as a share of the distance between the two onyons
 const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii deep
-const f32 kModelFill        = 0.9f;  // a puppet's collision radius fills this share of the hex radius
+const f32 kModelFill        = 0.75f; // a puppet's collision radius fills this share of the hex radius
 const f32 kModelScaleMin    = 0.15f;
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
 const f32 kCamDistPerHex    = 26.0f;  // camera distance in hex radii
@@ -344,6 +344,32 @@ void puppetize(::Game::EnemyBase* e)
 	e->resetAnimSpeed();
 }
 
+// Extra shrink for models whose visible size is far beyond their root collision sphere (long
+// legs, long necks, tails). Tune by eye: smaller number, smaller model. Everything else is 1.0.
+f32 extraShrink(int enemyId)
+{
+	switch (enemyId) {
+	case ::Game::EnemyTypeID::EnemyID_Damagumo: // Beady Long Legs
+		return 0.45f;
+	case ::Game::EnemyTypeID::EnemyID_BigFoot: // Raging Long Legs
+		return 0.4f;
+	case ::Game::EnemyTypeID::EnemyID_Houdai: // Man-at-Legs
+		return 0.5f;
+	case ::Game::EnemyTypeID::EnemyID_KingChappy: // Emperor Bulblax
+		return 0.6f;
+	case ::Game::EnemyTypeID::EnemyID_SnakeWhole: // Pileated Snagret
+		return 0.5f;
+	case ::Game::EnemyTypeID::EnemyID_SnakeCrow: // Burrowing Snagret
+		return 0.6f;
+	case ::Game::EnemyTypeID::EnemyID_DangoMushi: // Segmented Crawbster
+		return 0.6f;
+	case ::Game::EnemyTypeID::EnemyID_Hanachirashi: // Withering Blowhog
+		return 0.7f;
+	default:
+		return 1.0f;
+	}
+}
+
 // Scales the model so its collision sphere fits the hex. Returns the scale.
 f32 fitToHex(::Game::EnemyBase* e)
 {
@@ -356,7 +382,7 @@ f32 fitToHex(::Game::EnemyBase* e)
 		Sys::Sphere sphere;
 		part->getSphere(sphere);
 		if (sphere.mRadius > 0.0f) {
-			scale = clampf(kModelFill * sArena.board.radius / sphere.mRadius, kModelScaleMin, 1.0f);
+			scale = clampf(kModelFill * extraShrink((int)e->getEnemyTypeID()) * sArena.board.radius / sphere.mRadius, kModelScaleMin, 1.0f);
 		}
 		part->setScale(scale);
 		e->mBoundingSphere.mRadius = sphere.mRadius * scale;

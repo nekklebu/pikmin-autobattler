@@ -88,7 +88,7 @@ const f32 kHexRadiusMax     = 40.0f;
 const f32 kBoardShare       = 0.45f; // board depth as a share of the distance between the two onyons
 const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii deep
 const f32 kStarScale        = 0.15f; // a puppet grows by this much per star above the first
-const f32 kModelFill        = 0.75f; // a puppet's collision radius fills this share of the hex radius
+const f32 kModelFill        = 0.4f;  // a puppet's collision radius fills this share of the hex radius
 const f32 kModelScaleMin    = 0.04f; // low on purpose: some giants have collision spheres 5x the hex
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
 const f32 kCamDistPerHex    = 26.0f;  // camera distance in hex radii
@@ -868,7 +868,7 @@ void drawLabels(Graphics& gfx)
 	}
 	gfx.initPrimDraw(nullptr);
 	PerspPrintfInfo info;
-	info.mScale = 0.6f;
+	info.mScale = 1.2f;
 	info.mColorA.set(255, 255, 80, 255);
 	info.mColorB.set(255, 160, 0, 255);
 	gfx.initPerspPrintf(vp);

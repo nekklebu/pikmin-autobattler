@@ -84,4 +84,66 @@
 // Field of view in degrees (smaller = more zoomed in).
 #define AB_CAM_FOV 30.0f
 
+// ---- Sound -----------------------------------------------------------------
+// Every switch is 1 = on, 0 = off. The log shows what played: AB MUSIC, AB SFX lines.
+
+// 1: the VS battle music from the start of every fight until it ends. Starting it also opens the
+// game's world-sound gate, which the enemies' own death and ghost sounds need to be heard.
+#define AB_MUSIC 1
+
+// 1: the win / defeat / draw jingle at the end of each fight (stops the music first).
+#define AB_JINGLES 1
+
+// 1: a sound for each combat event (fight start, hit, ability, heal, shield, stun, explosion, death,
+// shell, family mechanics). The sounds themselves are the AB_SE_ numbers below.
+#define AB_SFX 1
+
+// 1: event sounds are flat (no position, always the same loudness). 0: placed at the unit, panned and
+// fainter with distance from the game's own camera (needs AB_MUSIC for the sound gate).
+#define AB_SFX_2D 1
+
+// Loudness of the event sounds, 0.0f (silent) to 1.0f (normal). Music is not affected.
+#define AB_SFX_VOLUME 1.0f
+
+// At least this many frames (30 per second) between two hit sounds, so a big fight doesn't rattle.
+#define AB_SFX_GAP 3
+
+// Experimental, 0 = off: the enemies' own animation sounds (footsteps, roars) for ordinary
+// enemies (bosses never). May also bring in extra music layers.
+#define AB_ENEMY_SOUNDS 0
+
+// Which sound each event plays: decimal sound ids from include/SoundID.h (the hex value written in
+// decimal; the comment says which one it is now). 0 = no sound for that event. Only short one-shot
+// sounds work (their hex id has 0x800 set, e.g. 0x18xx, 0x28xx, 0x58xx); others are skipped and logged.
+#define AB_SE_START 6182    // 0x1826 PSSE_READYGO_BATTLE_COME (fight start)
+#define AB_SE_HIT 10248     // 0x2808 PSSE_PK_SE_ATTACKHIT (an attack lands)
+#define AB_SE_CAST 22536    // 0x5808 PSSE_EN_BOMB_START (an ability is cast)
+#define AB_SE_HEAL 6184     // 0x1828 PSSE_SY_PIKI_INCREMENT (a heal)
+#define AB_SE_SHIELD 6272   // 0x1880 PSSE_SY_EQUIP_SPLAY (a shield)
+#define AB_SE_STUN 22706    // 0x58B2 PSSE_EN_DOPING_FLICK_LAST (a stun)
+#define AB_SE_EXPLODE 22528 // 0x5800 PSSE_PK_SE_BOMB (a death explosion)
+#define AB_SE_DIE 22539     // 0x580B PSSE_EN_ENEMY_FATAL_HIT (a death; flat copy of the game's own, only with AB_SFX_2D 1)
+#define AB_SE_SHELL 22635   // 0x586B PSSE_EN_ROCK_BREAK (a shell eats a hit)
+#define AB_SE_PROC 6146     // 0x1802 PSSE_SY_MENU_CURSOR (any other family mechanic)
+
+// ---- Effects ---------------------------------------------------------------
+
+// 1: particle effects at the units: explosions, hit sparks, electric zaps, poison puffs, heal sparkles.
+#define AB_FX 1
+
+// Size of every particle effect (1.0f = normal for the hex size, 2.0f = twice as big).
+#define AB_FX_SCALE 1.0f
+
+// Experimental, 0 = off: stun stars and burn flames that follow a unit while the status lasts.
+#define AB_FX_STATIC 0
+
+// 1: a blue wire ball around every unit that holds a shield.
+#define AB_SHIELD_RINGS 1
+
+// 1: a word pops up over a unit when something happens to it (SHELL, DEVOUR, RAGE, STUN, ...).
+#define AB_PROC_LABELS 1
+
+// 1: a short white flash over the screen when a fight ends.
+#define AB_END_FLASH 1
+
 #endif

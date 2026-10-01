@@ -77,6 +77,28 @@ python tools/autobattler/build_arena.py --set MODEL_FILL=0.7 --size 56=300
 | `LABELS` | 1 shows the name and size over each unit; 0 hides them |
 | `CAM_DIST_HEXES`, `CAM_PITCH`, `CAM_FOV` | Camera distance, tilt and zoom |
 
+### Sound and effects
+
+All switches: 1 = on, 0 = off. If a boot crashes or hangs right after a sound or effect line in the
+log (`AB MUSIC`, `AB SFX`, `AB FX`), turn that group off and send me the log.
+
+| Value | What it does |
+| --- | --- |
+| `MUSIC` | The VS battle music from each fight's start to its end. Also lets the enemies' own death and ghost sounds through |
+| `JINGLES` | The win / defeat / draw jingle when a fight ends (side A winning plays the win jingle) |
+| `SFX` | A sound for each event: fight start, hits, abilities, heals, shields, stuns, explosions, deaths, shells, other family mechanics |
+| `SFX_2D` | 1: event sounds are flat and always audible. 0: placed at the unit (panned, quieter with distance) |
+| `SFX_VOLUME` | Loudness of the event sounds, 0.0 to 1.0 (music not affected) |
+| `SFX_GAP` | Frames between two hit sounds (bigger = calmer in big fights) |
+| `SE_START`, `SE_HIT`, `SE_CAST`, `SE_HEAL`, `SE_SHIELD`, `SE_STUN`, `SE_EXPLODE`, `SE_DIE`, `SE_SHELL`, `SE_PROC` | Which sound each event plays: a sound id from `include/SoundID.h`, written in decimal (the comment in `abTuning.h` shows the current one). 0 silences that event. Only short sounds work (hex id with `0x800` in it, such as `0x18xx`, `0x28xx`, `0x58xx`) |
+| `ENEMY_SOUNDS` | Experimental, starts at 0: the enemies' own footsteps and roars (not bosses). May add music layers |
+| `FX` | Particle effects: explosions, hit sparks, electric zaps, poison puffs, heal sparkles |
+| `FX_SCALE` | Size of every particle effect (1.0 normal, 2.0 twice as big) |
+| `FX_STATIC` | Experimental, starts at 0: stun stars and burn flames that follow a unit while it is stunned or burning |
+| `SHIELD_RINGS` | A blue wire ball around each unit holding a shield |
+| `PROC_LABELS` | A word pops up over a unit when something happens to it: SHELL, DEVOUR, RAGE, STUN, BURN, EXECUTE, ... |
+| `END_FLASH` | A short white flash when a fight ends |
+
 The giant sizes only apply to units the rules mark as boss-fight giants (the boss of a boss fight,
 the most expensive unit of an elite fight, and preset 6's boss). Everyone else follows the cost sizes.
 

@@ -40,6 +40,24 @@
 #include "SysShape/Model.h"
 #include "Sys/Sphere.h"
 #include "Matrixf.h"
+#include "Color4.h"
+#include "ParticleMgr.h"
+#include "PS.h"
+#include "SoundID.h"
+#include "PSSystem/PSScene.h"
+#include "PSSystem/PSSeq.h"
+#include "PSSystem/PSSystemIF.h"
+#include "PSM/ObjCalc.h"
+#include "PSM/Se.h"
+#include "efx/Arg.h"
+#include "efx/TChasePos.h"
+#include "efx/TEnemyBomb.h"
+#include "efx/TEnemyPoison.h"
+#include "efx/TOnyon.h"
+#include "efx/TPk.h"
+#include "JSystem/J2D/J2DGrafContext.h"
+#include "JSystem/JParticle/JPAEmitter.h"
+#include "JSystem/JUtility/JUTVideo.h"
 
 // Self-play arena: plays every self-play preset of the rules core with
 // puppeted Pikmin 2 enemies on a VS stage, one core tick per game frame, and
@@ -237,6 +255,14 @@ struct Puppet {
 	int deathFrames;  // >= 0 once dying
 	int hitFrames;    // > 0 while the hit wobble plays
 	f32 scale;        // the fitted scale, stars included (mScaleModifier)
+	// Sound and effects (all set by spawnPuppet)
+	bool placed;          // x, y, z hold a real position (the spawn worked), also after the death
+	const char* popText;  // word popping up over the unit (AB_PROC_LABELS), a string literal
+	int popFrames;        // > 0 while it shows
+	int popColor;         // PopColor
+	int fxCooldown;       // frames until the next hit spark on this unit
+	bool starsTried;      // AB_FX_STATIC: stun stars tried for the current stun
+	bool flameTried;      // AB_FX_STATIC: burn flame tried for the current burn
 };
 
 struct Board {
@@ -247,6 +273,75 @@ struct Board {
 	f32 hx[HEXES];
 	f32 hy[HEXES];
 	f32 hz[HEXES];
+};
+
+// Sound and effect kinds, for the rate limits and the logs.
+enum SfxKind {
+	SFX_START,
+	SFX_HIT,
+	SFX_CAST,
+	SFX_HEAL,
+	SFX_SHIELD,
+	SFX_STUN,
+	SFX_EXPLODE,
+	SFX_DIE,
+	SFX_SHELL,
+	SFX_PROC,
+	SFX_COUNT,
+};
+
+enum FxKind {
+	FX_BOMB,    // TEnemyBombM
+	FX_SPARK,   // TEnemyBombS
+	FX_ZAP,     // TPkKanden
+	FX_POISON,  // TEnemyPoisonS
+	FX_SPARKLE, // TOnyonPuffKira
+	FX_STARS,   // TChasePos PID_EnemyPiyo (AB_FX_STATIC)
+	FX_FLAME,   // TChasePos PID_PkMoeA (AB_FX_STATIC)
+	FX_COUNT,
+};
+
+enum PopColor {
+	POP_RED,
+	POP_GREEN,
+	POP_BLUE,
+	POP_YELLOW,
+	POP_ORANGE,
+	POP_WHITE,
+};
+
+enum {
+	SFX_POS_SLOTS  = 32, // positional sound sources (AB_SFX_2D 0), reused in turn
+	SFX_MIN_GAP    = 2,  // frames between two sounds of the same kind (hits: AB_SFX_GAP)
+	FX_PER_FRAME   = 3,  // particle effects started per frame at most
+	FX_HIT_COOL    = 6,  // frames between two hit sparks on one unit
+	POP_FRAMES     = 45, // how long a pop-up word shows
+	FLASH_FRAMES   = 10, // the end-of-fight flash
+	SHIELDS_DRAWN  = 8,  // wire balls drawn per frame at most
+	LOG_FIRST      = 3,  // per preset, only the first few AB SFX / AB FX lines of each kind
+	LOG_FAIL_FIRST = 5,  // per preset, only the first few failures of each kind
+};
+
+// Sound, music and effect state. Plain data: the two TChasePos arrays (AB_FX_STATIC) are made on the
+// section heap by the ArenaState constructor, like the camera.
+struct FxState {
+	int clock;          // arena frames, for the rate limits
+	int budget;         // effects that may still start this frame
+	bool musicStarted;  // the main seq was started on this floor (once per floor, like the stock VS game)
+	int flashFrames;    // > 0 while the end flash shows
+	int lastAction;     // EV_ATTACK, EV_CAST or EV_EXPLODE: the last one this tick, NONE before any
+	int lastCastKind;   // AbilityKind of the last EV_CAST this tick
+	int sfxLast[SFX_COUNT];
+	int sfxLogged[SFX_COUNT];
+	int fxLogged[FX_COUNT];
+	int sfxPlayed, sfxFailed, fxMade, fxFailed, fxSkipped;
+	int failLogged;
+	int sfxPosNext;
+	Vec sfxPos[SFX_POS_SLOTS];  // sound sources stay valid for as long as the sound plays
+	Vec starPos[MAX_FIGHTERS];  // where the stun stars of each fighter are drawn (AB_FX_STATIC)
+	Vec flamePos[MAX_FIGHTERS]; // where the burn flame of each fighter is drawn (AB_FX_STATIC)
+	efx::TChasePos* stars;      // [MAX_FIGHTERS] or nullptr
+	efx::TChasePos* flames;     // [MAX_FIGHTERS] or nullptr
 };
 
 struct Arena {
@@ -265,6 +360,7 @@ struct Arena {
 	Puppet puppets[MAX_FIGHTERS];
 	unsigned char animWarned[ENEMY_ID_COUNT];
 	Result results[RESULT_SLOTS];
+	FxState fx;
 };
 
 Arena sArena;
@@ -776,6 +872,13 @@ void spawnPuppet(int fighter)
 	p->deathFrames  = -1;
 	p->hitFrames    = 0;
 	p->scale        = 1.0f;
+	p->placed       = false;
+	p->popText      = nullptr;
+	p->popFrames    = 0;
+	p->popColor     = POP_WHITE;
+	p->fxCooldown   = 0;
+	p->starsTried   = false;
+	p->flameTried   = false;
 
 	const Data* data = c->data;
 	if (!data || f->type < 0 || f->type >= data->unitCount) {
@@ -833,6 +936,7 @@ void spawnPuppet(int fighter)
 	p->fromY   = pos.y;
 	p->fromZ   = pos.z;
 	p->faceDir = dir;
+	p->placed  = true;
 
 	// Position only (skipPostProc): setPosition(pos, false) would rebuild the model matrix without
 	// the scale (EnemyBase::updateTrMatrix is makeTR). fitToHex builds the scaled one.
@@ -851,6 +955,8 @@ void spawnPuppet(int fighter)
 	OSReport("AB SPAWN OK preset=%d fighter=%d stars=%d scale=%d%%\n", sArena.preset, fighter, shownStars, (int)(scale * 100.0f));
 }
 
+void resetFxCounters(); // sound and effects section below
+
 void setupPreset()
 {
 	Combat* c = &sArena.combat;
@@ -860,6 +966,7 @@ void setupPreset()
 	for (int i = 0; i < MAX_FIGHTERS; i++) {
 		sArena.puppets[i].enemy = nullptr;
 	}
+	resetFxCounters();
 
 	OSReport("AB PRESET %d setup fighters=%d\n", sArena.preset, c->fighterCount);
 	// The floor's own enemy generators birth any type that has a manager, and the arena registered
@@ -939,6 +1046,678 @@ Puppet* puppetOf(int fighter)
 	return p->enemy ? p : nullptr;
 }
 
+// ---------------------------------------------------------------------------
+// Sound, music and effects (abTuning.h: AB_MUSIC, AB_SFX, AB_FX, ...)
+//
+// Everything here is guarded: a missing manager or a failed effect is logged
+// (rate-limited) and skipped. Research: docs/autobattler/audio_fx_map.md.
+// ---------------------------------------------------------------------------
+
+const f32 kSfxVolume = AB_SFX_VOLUME;
+const f32 kFxScale   = AB_FX_SCALE;
+
+const char* const kSfxNames[SFX_COUNT] = { "start", "hit", "cast", "heal", "shield", "stun", "explode", "die", "shell", "proc" };
+const u32 kSfxIds[SFX_COUNT]           = { AB_SE_START, AB_SE_HIT,     AB_SE_CAST, AB_SE_HEAL,  AB_SE_SHIELD,
+                                           AB_SE_STUN,  AB_SE_EXPLODE, AB_SE_DIE,  AB_SE_SHELL, AB_SE_PROC };
+const char* const kFxNames[FX_COUNT]   = { "bomb", "spark", "zap", "poison", "sparkle", "stars", "flame" };
+
+// Per preset: the first few failures are logged, then only counted (AB SFX / AB FX summary at teardown).
+void logFail(const char* fmt, const char* what)
+{
+	if (sArena.fx.failLogged < LOG_FAIL_FIRST) {
+		sArena.fx.failLogged++;
+		OSReport(fmt, what, sArena.preset);
+	}
+}
+
+// Called by setupPreset: fresh counters and rate limits for each preset.
+void resetFxCounters()
+{
+	FxState& fx = sArena.fx;
+	for (int i = 0; i < SFX_COUNT; i++) {
+		fx.sfxLast[i]   = -1000;
+		fx.sfxLogged[i] = 0;
+	}
+	for (int i = 0; i < FX_COUNT; i++) {
+		fx.fxLogged[i] = 0;
+	}
+	fx.sfxPlayed    = 0;
+	fx.sfxFailed    = 0;
+	fx.fxMade       = 0;
+	fx.fxFailed     = 0;
+	fx.fxSkipped    = 0;
+	fx.failLogged   = 0;
+	fx.flashFrames  = 0;
+	fx.lastAction   = NONE;
+	fx.lastCastKind = ABIL_NONE;
+}
+
+void logFxSummary()
+{
+	const FxState& fx = sArena.fx;
+	OSReport("AB SFX preset=%d played=%d failed=%d\n", sArena.preset, fx.sfxPlayed, fx.sfxFailed);
+	OSReport("AB FX preset=%d made=%d failed=%d skipped=%d\n", sArena.preset, fx.fxMade, fx.fxFailed, fx.fxSkipped);
+}
+
+// The game scene under the root sound scene (the VS battle scene), or nullptr. Same object as
+// PSSystem::getSceneMgr()->doStartMainSeq() uses, without its asserts.
+PSSystem::Scene* soundGameScene()
+{
+	PSSystem::SceneMgr* mgr = PSSystem::spSceneMgr;
+	if (!mgr || !mgr->mScenes) {
+		return nullptr;
+	}
+	return mgr->mScenes->mChild;
+}
+
+// The battle music, once per floor (the scene is rebuilt by every floor load), as the stock VS game
+// does after its Ready-Go (VsGameSection::startMainBgm). Also opens the world-sound gate
+// (Scene_Objects::onStartMainSeq), which the enemies' own death and ghost sounds need.
+void startMusic()
+{
+	if (!AB_MUSIC || sArena.fx.musicStarted) {
+		return;
+	}
+	PSSystem::Scene* scene = soundGameScene();
+	if (!scene) {
+		OSReport("AB MUSIC FAIL preset=%d no sound scene (sceneMgr=%s), no music\n", sArena.preset, PSSystem::spSceneMgr ? "yes" : "NO");
+		return;
+	}
+	sArena.fx.musicStarted = true;
+	OSReport("AB MUSIC start preset=%d\n", sArena.preset);
+	scene->startMainSeq();
+	OSReport("AB MUSIC started\n");
+}
+
+void stopMusic(u32 frames)
+{
+	if (!AB_MUSIC || !sArena.fx.musicStarted) {
+		return;
+	}
+	PSSystem::Scene* scene = soundGameScene();
+	if (!scene) {
+		OSReport("AB MUSIC FAIL preset=%d no sound scene to stop\n", sArena.preset);
+		return;
+	}
+	scene->stopMainSeq(frames);
+	OSReport("AB MUSIC stop preset=%d\n", sArena.preset);
+}
+
+// A jingle on the root scene's stream slot (PSStart2DStream), as the stock VS result screen does.
+void playJingle(u32 streamId, const char* name)
+{
+	if (!AB_JINGLES) {
+		return;
+	}
+	PSSystem::SceneMgr* mgr = PSSystem::spSceneMgr;
+	if (!mgr || !mgr->mScenes) {
+		OSReport("AB MUSIC FAIL jingle %s: no sound scene\n", name);
+		return;
+	}
+	PSSystem::SeqBase* seq = mgr->mScenes->mSeqMgr.getSeq(1); // what Scene_Global::getGlobalStream asserts on
+	if (!seq || seq->getCastType() != PSSystem::SeqBase::TYPE_StreamBgm) {
+		OSReport("AB MUSIC FAIL jingle %s: no stream slot\n", name);
+		return;
+	}
+	JAISound** handle = seq->getHandleP();
+	if (handle && *handle) {
+		OSReport("AB MUSIC jingle %s skipped: the stream slot is still playing\n", name);
+		return;
+	}
+	OSReport("AB MUSIC jingle %s preset=%d\n", name, sArena.preset);
+	PSStart2DStream(P2_STREAM_SOUND_ID(streamId));
+}
+
+// One event sound. Flat (playSystemSe: no position, no sound gate) with AB_SFX_2D, else at the
+// position (PSStartSoundVec: needs the gate AB_MUSIC opens, fades with distance from the PlayCamera).
+void playSfx(int kind, const Vector3f& at)
+{
+	if (!AB_SFX || kind < 0 || kind >= SFX_COUNT) {
+		return;
+	}
+	FxState& fx = sArena.fx;
+	u32 id      = kSfxIds[kind];
+	if (id == 0) {
+		return;
+	}
+	if (!(id & 0x800)) {
+		fx.sfxFailed++;
+		logFail("AB SFX FAIL %s: not a one-shot sound id (no 0x800 bit), skipped preset=%d\n", kSfxNames[kind]);
+		return;
+	}
+	int gap = kind == SFX_HIT ? AB_SFX_GAP : SFX_MIN_GAP;
+	if (fx.clock - fx.sfxLast[kind] < gap) {
+		return;
+	}
+	fx.sfxLast[kind] = fx.clock;
+
+	JAISound* se = nullptr;
+	if (AB_SFX_2D) {
+		if (!PSSystem::spSysIF) {
+			fx.sfxFailed++;
+			logFail("AB SFX FAIL %s: no PSSystem::spSysIF preset=%d\n", kSfxNames[kind]);
+			return;
+		}
+		se = PSSystem::spSysIF->playSystemSe(id, 0);
+	} else {
+		PSSystem::SceneMgr* mgr = PSSystem::spSceneMgr;
+		// PSStartSoundVec asks the end scene for the gate; the root scene would panic there.
+		if (!mgr || !mgr->mScenes || !mgr->mEndScene || mgr->mEndScene == mgr->mScenes || !PSSystem::spSysIF
+		    || !PSSystem::SingletonBase<PSM::ObjCalcBase>::sInstance) {
+			fx.sfxFailed++;
+			logFail("AB SFX FAIL %s: no game sound scene for a placed sound preset=%d\n", kSfxNames[kind]);
+			return;
+		}
+		Vec* pos       = &fx.sfxPos[fx.sfxPosNext];
+		fx.sfxPosNext  = (fx.sfxPosNext + 1) % SFX_POS_SLOTS;
+		pos->x         = at.x;
+		pos->y         = at.y;
+		pos->z         = at.z;
+		PSM::SeSound* s = PSStartSoundVec(id, pos);
+		se              = s;
+	}
+	if (!se) {
+		fx.sfxFailed++;
+		logFail("AB SFX FAIL %s: no sound handle (sound gate shut or no free channel) preset=%d\n", kSfxNames[kind]);
+		return;
+	}
+	if (kSfxVolume < 0.99f) {
+		se->setVolume(kSfxVolume < 0.0f ? 0.0f : kSfxVolume, 0, SOUNDPARAM_Unk0);
+	}
+	fx.sfxPlayed++;
+	if (fx.sfxLogged[kind] < LOG_FIRST) {
+		fx.sfxLogged[kind]++;
+		OSReport("AB SFX %s id=0x%x preset=%d tick=%d%s\n", kSfxNames[kind], id, sArena.preset, sArena.combat.tick, AB_SFX_2D ? "" : " placed");
+	}
+}
+
+// Effect sizes are made for Pikmin-sized things; scale them with the hex (30 = the default hex radius).
+f32 fxSize(f32 base)
+{
+	return base * kFxScale * sArena.board.radius / kHexRadiusDefault;
+}
+
+// Whether an effect may start now: AB_FX on, a particle manager, and this frame's budget not spent.
+bool fxAllowed(int kind)
+{
+	if (!AB_FX) {
+		return false;
+	}
+	FxState& fx = sArena.fx;
+	if (!particleMgr) {
+		fx.fxFailed++;
+		logFail("AB FX FAIL %s: no particleMgr preset=%d\n", kFxNames[kind]);
+		return false;
+	}
+	if (fx.budget <= 0) {
+		fx.fxSkipped++;
+		return false;
+	}
+	fx.budget--;
+	return true;
+}
+
+void fxDone(int kind, bool ok, const Vector3f& at)
+{
+	FxState& fx = sArena.fx;
+	if (!ok) {
+		// Not fatal: the emitter pool was full, or the effect is one the split-screen VS mode doesn't create.
+		fx.fxFailed++;
+		logFail("AB FX FAIL %s: create returned false preset=%d\n", kFxNames[kind]);
+		return;
+	}
+	fx.fxMade++;
+	if (fx.fxLogged[kind] < LOG_FIRST) {
+		fx.fxLogged[kind]++;
+		OSReport("AB FX %s preset=%d tick=%d at=%d,%d,%d\n", kFxNames[kind], sArena.preset, sArena.combat.tick, (int)at.x, (int)at.y,
+		         (int)at.z);
+	}
+}
+
+// One-shot effects (TSimple*): they end themselves, so a stack object is enough (as the game does).
+void fxBomb(const Vector3f& at, f32 size, bool big)
+{
+	int kind = big ? FX_BOMB : FX_SPARK;
+	if (!fxAllowed(kind)) {
+		return;
+	}
+	efx::ArgScale arg(at, size);
+	bool ok;
+	if (big) {
+		efx::TEnemyBombM bomb;
+		ok = bomb.create(&arg);
+	} else {
+		efx::TEnemyBombS bomb;
+		ok = bomb.create(&arg);
+	}
+	fxDone(kind, ok, at);
+}
+
+void fxZap(const Vector3f& at)
+{
+	if (!fxAllowed(FX_ZAP)) {
+		return;
+	}
+	efx::Arg arg(at);
+	efx::TPkKanden zap;
+	fxDone(FX_ZAP, zap.create(&arg), at);
+}
+
+void fxPoison(const Vector3f& at, f32 size)
+{
+	if (!fxAllowed(FX_POISON)) {
+		return;
+	}
+	efx::ArgScale arg(at, size);
+	efx::TEnemyPoisonS poison;
+	fxDone(FX_POISON, poison.create(&arg), at);
+}
+
+void fxSparkle(const Vector3f& at, f32 size)
+{
+	if (!fxAllowed(FX_SPARKLE)) {
+		return;
+	}
+	efx::Arg arg(at);
+	efx::TOnyonPuffKira kira;
+	bool ok = kira.create(&arg);
+	if (ok && kira.mEmitters[0]) {
+		kira.mEmitters[0]->setScale(size);
+	}
+	fxDone(FX_SPARKLE, ok, at);
+}
+
+// The hit effect for an element: a zap for electric, a puff for poison, a small blast otherwise.
+void fxHit(const Vector3f& at, int element, f32 size)
+{
+	if (element == ELEM_ELECTRIC) {
+		fxZap(at);
+	} else if (element == ELEM_POISON) {
+		fxPoison(at, size);
+	} else {
+		fxBomb(at, size, false);
+	}
+}
+
+// Where to show something for a fighter: its puppet (also while dying), else the hex, else the board centre.
+Vector3f fighterPos(int fighter, int fallbackHex)
+{
+	if (fighter >= 0 && fighter < sArena.combat.fighterCount && fighter < MAX_FIGHTERS && sArena.puppets[fighter].placed) {
+		const Puppet* p = &sArena.puppets[fighter];
+		return Vector3f(p->x, p->y, p->z);
+	}
+	if (validHex(fallbackHex)) {
+		return hexPos(fallbackHex);
+	}
+	return Vector3f(sArena.board.cx, sArena.board.cy, sArena.board.cz);
+}
+
+// Raised a little off the ground, roughly at body height.
+Vector3f bodyPos(int fighter, int fallbackHex)
+{
+	Vector3f pos = fighterPos(fighter, fallbackHex);
+	pos.y += sArena.board.radius * 0.6f;
+	return pos;
+}
+
+Vector3f hexBodyPos(int hex)
+{
+	Vector3f pos = validHex(hex) ? hexPos(hex) : Vector3f(sArena.board.cx, sArena.board.cy, sArena.board.cz);
+	pos.y += sArena.board.radius * 0.4f;
+	return pos;
+}
+
+// A word over a unit (AB_PROC_LABELS), drawn by drawOverlay.
+void popLabel(int fighter, const char* text, int color)
+{
+	if (!AB_PROC_LABELS || fighter < 0 || fighter >= sArena.combat.fighterCount || fighter >= MAX_FIGHTERS) {
+		return;
+	}
+	Puppet* p = &sArena.puppets[fighter];
+	if (!p->placed) {
+		return;
+	}
+	p->popText   = text;
+	p->popFrames = POP_FRAMES;
+	p->popColor  = color;
+}
+
+int abilityRadiusOf(int fighter)
+{
+	const Combat* c = &sArena.combat;
+	if (fighter < 0 || fighter >= c->fighterCount || !c->data) {
+		return 1;
+	}
+	const Fighter* f = &c->fighters[fighter];
+	if (f->type < 0 || f->type >= c->data->unitCount) {
+		return 1;
+	}
+	return c->data->units[f->type].abilityRadius + f->fx.castRadius;
+}
+
+// A hit spark on a unit, at most one per FX_HIT_COOL frames per unit.
+void hitSpark(int fighter, int hex, int element)
+{
+	if (fighter >= 0 && fighter < MAX_FIGHTERS && fighter < sArena.combat.fighterCount) {
+		Puppet* p = &sArena.puppets[fighter];
+		if (p->fxCooldown > 0) {
+			return;
+		}
+		p->fxCooldown = FX_HIT_COOL;
+	}
+	fxHit(bodyPos(fighter, hex), element, fxSize(0.35f));
+}
+
+void castFx(const Event& ev)
+{
+	f32 radius = (f32)abilityRadiusOf(ev.a);
+	switch (ev.value) {
+	case ABIL_SLAM:
+		fxBomb(hexBodyPos(ev.hexFrom), fxSize(0.5f + 0.3f * radius), false);
+		break;
+	case ABIL_BLAST:
+		fxBomb(hexBodyPos(ev.hexTo), fxSize(0.5f + 0.3f * radius), true);
+		break;
+	case ABIL_BREATH:
+		fxHit(hexBodyPos(ev.hexTo), ev.element, fxSize(0.6f));
+		break;
+	case ABIL_STUN:
+		fxZap(bodyPos(ev.b, ev.hexTo));
+		break;
+	case ABIL_HEAL:
+	case ABIL_SHIELD:
+		fxSparkle(bodyPos(ev.a, ev.hexFrom), fxSize(1.5f));
+		break;
+	case ABIL_STRIKE:
+	case ABIL_LEAP:
+	case ABIL_BURN:
+	default:
+		fxHit(bodyPos(ev.b, ev.hexTo), ev.element, fxSize(0.45f));
+		break;
+	}
+}
+
+void procFx(const Event& ev)
+{
+	switch (ev.value) {
+	case PROC_DEVOUR:
+		popLabel(ev.a, "DEVOUR", POP_GREEN);
+		fxSparkle(bodyPos(ev.a, ev.hexFrom), fxSize(1.2f));
+		playSfx(SFX_PROC, fighterPos(ev.a, ev.hexFrom));
+		break;
+	case PROC_RAGE:
+		popLabel(ev.a, "RAGE", POP_RED);
+		playSfx(SFX_PROC, fighterPos(ev.a, ev.hexFrom));
+		break;
+	case PROC_SHELL:
+		popLabel(ev.b, "SHELL", POP_BLUE);
+		hitSpark(ev.b, ev.hexTo, ELEM_NONE);
+		playSfx(SFX_SHELL, fighterPos(ev.b, ev.hexTo));
+		break;
+	case PROC_BOUNCE:
+		popLabel(ev.b, "BOUNCE", POP_YELLOW);
+		fxHit(bodyPos(ev.b, ev.hexTo), ev.element, fxSize(0.45f));
+		playSfx(SFX_PROC, fighterPos(ev.b, ev.hexTo));
+		break;
+	case PROC_STOMP:
+		popLabel(ev.a, "STOMP", POP_ORANGE);
+		fxBomb(hexBodyPos(ev.hexTo), fxSize(0.7f), false);
+		playSfx(SFX_PROC, fighterPos(ev.a, ev.hexFrom));
+		break;
+	case PROC_EXECUTE:
+		popLabel(ev.b, "EXECUTE", POP_RED);
+		playSfx(SFX_PROC, fighterPos(ev.b, ev.hexTo));
+		break;
+	case PROC_AMBUSH:
+		popLabel(ev.a, "AMBUSH", POP_ORANGE);
+		playSfx(SFX_PROC, fighterPos(ev.a, ev.hexFrom));
+		break;
+	case PROC_PINCH:
+		popLabel(ev.b, "PINCH", POP_YELLOW);
+		break;
+	case PROC_SLOW:
+		popLabel(ev.b, "SLOW", POP_BLUE);
+		break;
+	case PROC_BURN:
+		popLabel(ev.b, "BURN", POP_ORANGE);
+		playSfx(SFX_PROC, fighterPos(ev.b, ev.hexTo));
+		break;
+	default:
+		break;
+	}
+}
+
+// Sounds, effects and pop-ups for one combat event. Runs before the event moves the puppets.
+void eventFx(const Event& ev)
+{
+	FxState& fx = sArena.fx;
+	switch (ev.kind) {
+	case EV_ATTACK:
+		fx.lastAction = EV_ATTACK;
+		break;
+	case EV_CAST:
+		fx.lastAction   = EV_CAST;
+		fx.lastCastKind = ev.value;
+		if (ev.value != ABIL_HEAL && ev.value != ABIL_SHIELD) {
+			playSfx(SFX_CAST, fighterPos(ev.a, ev.hexFrom)); // heal and shield sound on their EV_HEAL
+		}
+		castFx(ev);
+		break;
+	case EV_DAMAGE:
+		if (ev.value <= 0) {
+			break;
+		}
+		if (ev.a == NONE) {
+			break; // a burn tick: the burn shows as a pop-up (and a flame with AB_FX_STATIC)
+		}
+		if (fx.lastAction == EV_ATTACK) {
+			playSfx(SFX_HIT, fighterPos(ev.b, ev.hexTo));
+		}
+		hitSpark(ev.b, ev.hexTo, ev.element);
+		break;
+	case EV_HEAL:
+		if (fx.lastAction == EV_CAST && fx.lastCastKind == ABIL_SHIELD) {
+			playSfx(SFX_SHIELD, fighterPos(ev.b, ev.hexTo));
+			popLabel(ev.b, "SHIELD", POP_BLUE);
+		} else {
+			playSfx(SFX_HEAL, fighterPos(ev.b, ev.hexTo));
+			if (fx.lastAction == EV_CAST && fx.lastCastKind == ABIL_HEAL) {
+				popLabel(ev.b, "HEAL", POP_GREEN);
+			} else if (ev.b >= 0 && ev.b < MAX_FIGHTERS && ev.b < sArena.combat.fighterCount
+			           && sArena.puppets[ev.b].fxCooldown <= 0) {
+				// Lifesteal and devour heal often: a sparkle at most every FX_HIT_COOL frames.
+				sArena.puppets[ev.b].fxCooldown = FX_HIT_COOL;
+				fxSparkle(bodyPos(ev.b, ev.hexTo), fxSize(1.0f));
+			}
+		}
+		break;
+	case EV_STUN:
+		playSfx(SFX_STUN, fighterPos(ev.b, ev.hexTo));
+		popLabel(ev.b, "STUN", POP_YELLOW);
+		break;
+	case EV_DIE:
+		// The game's own death sound comes from deathProcedure (positional, needs the gate AB_MUSIC
+		// opens). The flat copy makes sure it is heard; with placed sounds it would only double it.
+		if (AB_SFX_2D) {
+			playSfx(SFX_DIE, fighterPos(ev.a, ev.hexFrom));
+		}
+		break;
+	case EV_EXPLODE: {
+		fx.lastAction = EV_EXPLODE;
+		int radius    = 1;
+		if (ev.a >= 0 && ev.a < sArena.combat.fighterCount) {
+			radius = sArena.combat.fighters[ev.a].fx.volatileRadius;
+		}
+		playSfx(SFX_EXPLODE, fighterPos(ev.a, ev.hexFrom));
+		// The blast covers `radius` hexes around the unit (1.5 hex radii apart): size by that.
+		fxBomb(hexBodyPos(ev.hexFrom), fxSize(0.6f + 0.5f * (f32)radius), true);
+		popLabel(ev.a, "BOOM", POP_ORANGE);
+		break;
+	}
+	case EV_PROC:
+		procFx(ev);
+		break;
+	case EV_END:
+		if (AB_END_FLASH) {
+			fx.flashFrames = FLASH_FRAMES;
+		}
+		if (AB_JINGLES) {
+			stopMusic(30);
+			if (ev.value == 0) {
+				playJingle(PSSTR_WIN_ORIMER_2PGAME, "win");
+			} else if (ev.value == 1) {
+				playJingle(PSSTR_PLAYERDOWN_2PGAME, "lose");
+			} else {
+				playJingle(PSSTR_DRAW_2PGAME, "draw");
+			}
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+// Ends a following effect softly (TSync::fade hands the emitter back to the particle manager).
+void fadeOne(efx::TChasePos* fx)
+{
+	if (!particleMgr) {
+		OSReport("AB FX FAIL fade: no particleMgr, emitter forgotten\n");
+		fx->mEmitter = nullptr;
+		return;
+	}
+	fx->fade();
+}
+
+// AB_FX_STATIC: stun stars and burn flames that follow a unit while the core says the status lasts.
+// The emitters are immortal until fade(), and call back into the TChasePos object, so those live in
+// arrays made once on the section heap.
+void updateStatusFx(Puppet* p, int i)
+{
+	FxState& fx = sArena.fx;
+	if (!fx.stars || !fx.flames) {
+		return;
+	}
+	const Fighter* f = &sArena.combat.fighters[i];
+	bool live        = p->enemy && p->deathFrames < 0 && f->alive;
+	f32 hexR         = sArena.board.radius;
+	fx.starPos[i].x  = p->x;
+	fx.starPos[i].y  = p->y + hexR * 1.6f;
+	fx.starPos[i].z  = p->z;
+	fx.flamePos[i].x = p->x;
+	fx.flamePos[i].y = p->y + hexR * 0.4f;
+	fx.flamePos[i].z = p->z;
+
+	efx::TChasePos* stars = &fx.stars[i];
+	if (live && f->stunTicks > 0) {
+		if (!stars->mEmitter && !p->starsTried && AB_FX && particleMgr) {
+			p->starsTried = true;
+			Vector3f at(fx.starPos[i].x, fx.starPos[i].y, fx.starPos[i].z);
+			efx::Arg arg(at);
+			bool ok = stars->create(&arg);
+			if (ok && stars->mEmitter) {
+				stars->mEmitter->setScaleOnly(fxSize(1.0f));
+			}
+			fxDone(FX_STARS, ok, at);
+		}
+	} else {
+		p->starsTried = false;
+		if (stars->mEmitter) {
+			fadeOne(stars);
+		}
+	}
+
+	efx::TChasePos* flame = &fx.flames[i];
+	if (live && f->burnTicks > 0) {
+		if (!flame->mEmitter && !p->flameTried && AB_FX && particleMgr) {
+			p->flameTried = true;
+			Vector3f at(fx.flamePos[i].x, fx.flamePos[i].y, fx.flamePos[i].z);
+			efx::Arg arg(at);
+			bool ok = flame->create(&arg);
+			if (ok && flame->mEmitter) {
+				flame->mEmitter->setScaleOnly(fxSize(1.5f));
+			}
+			fxDone(FX_FLAME, ok, at);
+		}
+	} else {
+		p->flameTried = false;
+		if (flame->mEmitter) {
+			fadeOne(flame);
+		}
+	}
+}
+
+// Before the floor goes away (teardown): let every following effect fade while its emitter is valid.
+void fadeStatusFx()
+{
+	FxState& fx = sArena.fx;
+	if (!fx.stars || !fx.flames) {
+		return;
+	}
+	int faded = 0;
+	for (int i = 0; i < MAX_FIGHTERS; i++) {
+		if (fx.stars[i].mEmitter) {
+			fadeOne(&fx.stars[i]);
+			faded++;
+		}
+		if (fx.flames[i].mEmitter) {
+			fadeOne(&fx.flames[i]);
+			faded++;
+		}
+	}
+	if (faded) {
+		OSReport("AB FX faded %d following effects\n", faded);
+	}
+}
+
+// After a floor load: the particle heap was rebuilt, so any emitter pointer left is stale. Forget it
+// without calling fade().
+void forgetStatusFx()
+{
+	FxState& fx = sArena.fx;
+	if (!fx.stars || !fx.flames) {
+		return;
+	}
+	for (int i = 0; i < MAX_FIGHTERS; i++) {
+		fx.stars[i].mEmitter  = nullptr;
+		fx.stars[i].mFlags    = 0;
+		fx.flames[i].mEmitter = nullptr;
+		fx.flames[i].mFlags   = 0;
+	}
+}
+
+// Once per frame while puppets are shown: pop-up and cooldown timers, following effects, and with
+// AB_ENEMY_SOUNDS the enemies' own animation sounds.
+void updateFx()
+{
+	Combat* c = &sArena.combat;
+	if (sArena.fx.flashFrames > 0) {
+		sArena.fx.flashFrames--;
+	}
+	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
+		Puppet* p = &sArena.puppets[i];
+		if (p->popFrames > 0) {
+			p->popFrames--;
+		}
+		if (p->fxCooldown > 0) {
+			p->fxCooldown--;
+		}
+		if (!p->placed) {
+			continue;
+		}
+		updateStatusFx(p, i);
+
+		// LivingState::update pumps mSoundObj->exec() every frame; puppets run an empty state instead.
+		// Ordinary enemies only: bosses also drive the boss music from there.
+		if (AB_ENEMY_SOUNDS && p->enemy && p->deathFrames < 0 && p->enemy->mSoundObj) {
+			PSM::EnemyBase* so = p->enemy->mSoundObj;
+			int type           = so->getCastType();
+			if (type == PSM::CCT_Enemy || type == PSM::CCT_EnemyHekoi || type == PSM::CCT_EnemyNotAggressive) {
+				so->exec();
+			}
+		}
+	}
+}
+
 void playAttack(Puppet* p, const Event& ev)
 {
 	Puppet* target = puppetOf(ev.b);
@@ -954,6 +1733,7 @@ void playAttack(Puppet* p, const Event& ev)
 
 void handleEvent(const Event& ev)
 {
+	eventFx(ev); // sounds, effects, pop-ups; never moves a puppet or changes the phase
 	switch (ev.kind) {
 	case EV_MOVE: {
 		Puppet* p = puppetOf(ev.a);
@@ -1010,6 +1790,8 @@ void stepFight()
 	}
 
 	combatStep(c);
+	sArena.fx.lastAction   = NONE; // what an EV_DAMAGE belongs to (eventFx), within this tick only
+	sArena.fx.lastCastKind = ABIL_NONE;
 	for (int i = 0; i < c->eventCount; i++) {
 		handleEvent(c->events[i]);
 		if (sArena.phase != PHASE_FIGHT) {
@@ -1054,8 +1836,32 @@ void logPuppets(int frame)
 	}
 }
 
-// World-space text over each puppet, the way the game labels generators and cave items.
-void drawLabels(Graphics& gfx)
+// AB_SHIELD_RINGS: a wireframe ball (Graphics::drawSphere, GX lines, no resources) around every
+// shielded unit. Needs initPerspPrintf's matrices; returns whether it drew anything.
+bool drawShields(Graphics& gfx)
+{
+	Combat* c   = &sArena.combat;
+	f32 hexR    = sArena.board.radius;
+	int drawn   = 0;
+	gfx.mDrawColor = Color4(80, 200, 255, 255);
+	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS && drawn < SHIELDS_DRAWN; i++) {
+		Puppet* p        = &sArena.puppets[i];
+		const Fighter* f = &c->fighters[i];
+		if (!p->enemy || p->deathFrames >= 0 || !f->alive || f->shield <= 0) {
+			continue;
+		}
+		f32 r = clampf(p->enemy->mBoundingSphere.mRadius * 1.1f, hexR * 0.7f, hexR * 2.5f);
+		Vector3f centre(p->x, p->y + r * 0.6f, p->z);
+		gfx.drawSphere(centre, r);
+		drawn++;
+	}
+	return drawn > 0;
+}
+
+// World-space text over each puppet, the way the game labels generators and cave items: the fixed
+// label (AB_LABELS) and the pop-up words (AB_PROC_LABELS). The shield balls are drawn first, since
+// perspPrintf overwrites the position matrix.
+void drawOverlay(Graphics& gfx)
 {
 	Combat* c = &sArena.combat;
 	Viewport* vp = gfx.getViewport(PLAYER1_VIEWPORT);
@@ -1068,7 +1874,10 @@ void drawLabels(Graphics& gfx)
 	info.mColorA.set(255, 255, 80, 255);
 	info.mColorB.set(255, 160, 0, 255);
 	gfx.initPerspPrintf(vp);
-	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
+	if (AB_SHIELD_RINGS && sArena.phase != PHASE_DONE && drawShields(gfx)) {
+		gfx.initPerspPrintf(vp); // back to the exact state the labels were drawn with
+	}
+	for (int i = 0; ARENA_LABELS && i < c->fighterCount && i < MAX_FIGHTERS; i++) {
 		Puppet* p = &sArena.puppets[i];
 		if (!p->enemy) {
 			continue;
@@ -1079,6 +1888,59 @@ void drawLabels(Graphics& gfx)
 		gfx.perspPrintf(info, pos, "%d %s %c %d%%", i, enemyName(p->enemyId), c->fighters[i].side ? 'B' : 'A',
 		                (int)(drawnScale(p->enemy) * 100.0f));
 	}
+	// Pop-ups only while a preset is on screen (their timers run in updateFx).
+	if (!AB_PROC_LABELS || (sArena.phase != PHASE_INTRO && sArena.phase != PHASE_FIGHT && sArena.phase != PHASE_HOLD)) {
+		return;
+	}
+	PerspPrintfInfo pop;
+	pop.mScale = 1.5f;
+	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
+		Puppet* p = &sArena.puppets[i];
+		if (!p->placed || p->popFrames <= 0 || !p->popText) {
+			continue;
+		}
+		switch (p->popColor) {
+		case POP_RED:
+			pop.mColorA.set(255, 90, 70, 255);
+			pop.mColorB.set(200, 20, 20, 255);
+			break;
+		case POP_GREEN:
+			pop.mColorA.set(140, 255, 120, 255);
+			pop.mColorB.set(30, 180, 40, 255);
+			break;
+		case POP_BLUE:
+			pop.mColorA.set(150, 220, 255, 255);
+			pop.mColorB.set(40, 120, 255, 255);
+			break;
+		case POP_YELLOW:
+			pop.mColorA.set(255, 255, 120, 255);
+			pop.mColorB.set(230, 200, 0, 255);
+			break;
+		case POP_ORANGE:
+			pop.mColorA.set(255, 200, 90, 255);
+			pop.mColorB.set(255, 110, 0, 255);
+			break;
+		default:
+			pop.mColorA.set(255, 255, 255, 255);
+			pop.mColorB.set(200, 200, 200, 255);
+			break;
+		}
+		// Rises above the fixed label while it shows.
+		Vector3f pos(p->x, p->y + (ARENA_LABELS ? 60.0f : 40.0f) + (f32)(POP_FRAMES - p->popFrames) * 0.6f, p->z);
+		gfx.perspPrintf(pop, pos, "%s", p->popText);
+	}
+}
+
+// AB_END_FLASH: a white box over the whole screen, fading out (after mOrthoGraph.setPort()).
+void drawFlash()
+{
+	int frames = sArena.fx.flashFrames;
+	if (!AB_END_FLASH || frames <= 0 || !JUTVideo::sManager || !JUTVideo::sManager->mRenderModeObj) {
+		return;
+	}
+	u8 alpha = (u8)(160 * frames / FLASH_FRAMES);
+	J2DFillBox(0.0f, 0.0f, (f32)JUTVideo::sManager->mRenderModeObj->fbWidth, (f32)JUTVideo::sManager->mRenderModeObj->efbHeight,
+	           JUtility::TColor(255, 255, 255, alpha));
 }
 
 void animatePuppets()
@@ -1162,6 +2024,8 @@ void finishAll()
 
 void arenaUpdate(::Game::VsGameSection* section)
 {
+	sArena.fx.clock++;
+	sArena.fx.budget = FX_PER_FRAME;
 	switch (sArena.phase) {
 	case PHASE_START:
 		setupBoard();
@@ -1185,15 +2049,20 @@ void arenaUpdate(::Game::VsGameSection* section)
 		if (sArena.frame == 1 || sArena.frame == 14 || sArena.frame == 28) {
 			logPuppets(sArena.frame);
 		}
+		updateFx();
 		if (++sArena.frame >= INTRO_FRAMES) {
 			sArena.phase = PHASE_FIGHT;
 			OSReport("AB PRESET %d fight\n", sArena.preset);
+			// As the stock VS game after its Ready-Go: the start sound and the battle music.
+			playSfx(SFX_START, Vector3f(sArena.board.cx, sArena.board.cy, sArena.board.cz));
+			startMusic();
 		}
 		break;
 
 	case PHASE_FIGHT:
 		stepFight();
 		animatePuppets();
+		updateFx();
 		if (sArena.phase == PHASE_FIGHT && sArena.combat.tick == FIGHT_LOG_TICK) {
 			logPuppets(INTRO_FRAMES + FIGHT_LOG_TICK);
 		}
@@ -1201,6 +2070,7 @@ void arenaUpdate(::Game::VsGameSection* section)
 
 	case PHASE_HOLD:
 		animatePuppets();
+		updateFx();
 		if (++sArena.frame >= HOLD_FRAMES) {
 			sArena.phase = PHASE_TEARDOWN;
 		}
@@ -1214,6 +2084,8 @@ void arenaUpdate(::Game::VsGameSection* section)
 		// load countdown, then this state again.
 		bool more   = sArena.preset + 1 < sArena.presetCount;
 		bool reload = more && !ARENA_ONE_LOAD;
+		fadeStatusFx(); // while the floor's particle manager still owns the emitters
+		logFxSummary();
 		teardownPreset(reload);
 		sArena.preset++;
 		if (!more) {
@@ -1249,6 +2121,31 @@ struct ArenaState : public ::Game::VsGame::State {
 		sArena.puppetState = new ::Game::EnemyFSMState(-1, "abPuppet");
 		sArena.phase       = PHASE_IDLE;
 		sArena.cameraReady = false;
+
+		// AB_FX_STATIC: the following effects call back into these objects every frame while their
+		// emitter lives, so they are made once here and never freed (like the camera).
+		sArena.fx.stars  = nullptr;
+		sArena.fx.flames = nullptr;
+		if (AB_FX_STATIC) {
+			sArena.fx.stars  = new efx::TChasePos[MAX_FIGHTERS];
+			sArena.fx.flames = new efx::TChasePos[MAX_FIGHTERS];
+			if (!sArena.fx.stars || !sArena.fx.flames) {
+				OSReport("AB FX FAIL no memory for the following effects, AB_FX_STATIC off\n");
+				sArena.fx.stars  = nullptr;
+				sArena.fx.flames = nullptr;
+			} else {
+				for (int i = 0; i < MAX_FIGHTERS; i++) {
+					sArena.fx.starPos[i].x = sArena.fx.starPos[i].y = sArena.fx.starPos[i].z = 0.0f;
+					sArena.fx.flamePos[i].x = sArena.fx.flamePos[i].y = sArena.fx.flamePos[i].z = 0.0f;
+					sArena.fx.stars[i].mEffectID  = PID_EnemyPiyo;
+					sArena.fx.stars[i].mPosition  = reinterpret_cast<Vector3f*>(&sArena.fx.starPos[i]);
+					sArena.fx.flames[i].mEffectID = PID_PkMoeA;
+					sArena.fx.flames[i].mPosition = reinterpret_cast<Vector3f*>(&sArena.fx.flamePos[i]);
+				}
+			}
+		}
+		OSReport("AB FX setup fx=%d static=%s sfx=%d 2d=%d music=%d jingles=%d enemySounds=%d\n", (int)AB_FX,
+		         sArena.fx.stars ? "on" : "off", (int)AB_SFX, (int)AB_SFX_2D, (int)AB_MUSIC, (int)AB_JINGLES, (int)AB_ENEMY_SOUNDS);
 	}
 
 	virtual void init(::Game::VsGameSection* section, ::Game::StateArg* arg)
@@ -1268,6 +2165,10 @@ struct ArenaState : public ::Game::VsGame::State {
 		}
 		sArena.cameraReady = false;
 		sArena.phase       = PHASE_START;
+		// A new floor: a new sound scene (music not started yet) and a new particle heap.
+		sArena.fx.musicStarted = false;
+		sArena.fx.flashFrames  = 0;
+		forgetStatusFx();
 		OSReport("AB ARENA enter preset=%d heapFree=%dKB\n", sArena.preset, (int)(JKRGetCurrentHeap()->getTotalFreeSize() >> 10));
 	}
 
@@ -1297,13 +2198,17 @@ struct ArenaState : public ::Game::VsGame::State {
 
 	virtual void pre2dDraw(Graphics& gfx, ::Game::VsGameSection* section)
 	{
-		if (ARENA_LABELS && sArena.phase != PHASE_IDLE) {
-			drawLabels(gfx);
-		}
-		if (!JFWSystem::systemFont || sArena.phase == PHASE_IDLE) {
+		if (sArena.phase == PHASE_IDLE) {
 			return;
 		}
+		if (ARENA_LABELS || AB_PROC_LABELS || AB_SHIELD_RINGS) {
+			drawOverlay(gfx);
+		}
 		gfx.mOrthoGraph.setPort();
+		drawFlash();
+		if (!JFWSystem::systemFont) {
+			return;
+		}
 		J2DPrint print(JFWSystem::systemFont, 0.0f);
 		print.initiate();
 		print.mCharColor.set(JUtility::TColor(255, 255, 255, 255));

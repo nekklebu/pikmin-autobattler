@@ -180,6 +180,19 @@ AB PRESET 5 teardown removed=..
 AB SELFPLAY DONE
 ```
 
+Sound and effects (switches in `abTuning.h`, research in `audio_fx_map.md`):
+
+```
+AB FX setup fx=1 static=off sfx=1 2d=1 music=1 jingles=1 enemySounds=0   once, when the arena state is made
+AB MUSIC start preset=0 / AB MUSIC started   at the fight start, once per floor load (opens the sound gate)
+AB SFX hit id=0x2808 preset=0 tick=..        first 3 of each kind per preset
+AB FX bomb preset=0 tick=.. at=x,y,z         first 3 of each kind per preset
+AB MUSIC stop preset=0 / AB MUSIC jingle win preset=0   at EV_END
+AB SFX preset=0 played=.. failed=..          at teardown
+AB FX preset=0 made=.. failed=.. skipped=..  at teardown (skipped: over 3 new effects in one frame)
+AB SFX FAIL ... / AB FX FAIL ... / AB MUSIC FAIL ...   a guarded failure, skipped (first 5 per preset)
+```
+
 The `AB RESULT` lines must match `docs/autobattler/selfplay_expected.txt` (the native
 `sim fight 1`). Warnings: `AB ANIM MISSING`, `AB PUPPET LOST`, `AB WARN`, `AB CAMERA FAIL`,
 `AB ENEMY SKIP`, `AB BOARD WARN`. `AB CRASH` precedes a crash log.

@@ -414,9 +414,11 @@ const SizeTune kSizeTune[] = {
 // Footprint percent by cost 1..5 for units without an explicit entry.
 const short kCostTune[6] = { 100, 80, 95, 110, 130, 150 };
 
-f32 sizeTune(int enemyId)
+f32 sizeTune(int enemyId, bool boss)
 {
-	for (int i = 0; kSizeTune[i].enemyId != NONE; i++) {
+	// Giant sizes only for a unit the core marks as a boss-fight giant (Combat::bossMask): in a
+	// normal fight the same enemy is sized by cost like everyone else.
+	for (int i = 0; boss && kSizeTune[i].enemyId != NONE; i++) {
 		if (kSizeTune[i].enemyId == enemyId) {
 			return (f32)kSizeTune[i].percent * 0.01f;
 		}
@@ -505,7 +507,7 @@ void setPuppetScale(::Game::EnemyBase* e, f32 scale)
 // Sizes the puppet so its footprint (joint reach, padded for the mesh) fills about one hex, then
 // applies the stars. Measures at scale 1 (pool objects keep the scale of their last use) and leaves
 // the scaled matrix built, so the first drawn frame already has the right size. Returns the scale.
-f32 fitToHex(::Game::EnemyBase* e, int stars)
+f32 fitToHex(::Game::EnemyBase* e, int stars, bool boss)
 {
 	int enemyId = (int)e->getEnemyTypeID();
 	setPuppetScale(e, 1.0f);
@@ -528,7 +530,7 @@ f32 fitToHex(::Game::EnemyBase* e, int stars)
 		modelR = sphereR;
 	}
 	f32 hexR  = sArena.board.radius;
-	f32 tune  = sizeTune(enemyId);
+	f32 tune  = sizeTune(enemyId, boss);
 	f32 scale = 1.0f;
 	if (modelR > 1.0f) {
 		scale = kModelFill * hexR * tune / modelR;
@@ -850,7 +852,7 @@ void spawnPuppet(int fighter)
 	playMotion(p, p->anims->idle);
 
 	int shownStars = ARENA_DEMO_STARS ? 1 + (fighter % 3) : (int)f->stars;
-	f32 scale      = fitToHex(e, shownStars);
+	f32 scale      = fitToHex(e, shownStars, (c->bossMask >> fighter) & 1u);
 	p->scale       = scale;
 	scaleIkLegs(e, enemyId);
 	sArena.spawned++;

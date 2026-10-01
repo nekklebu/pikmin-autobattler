@@ -1433,12 +1433,22 @@ int runStartCombat(Run* r, Combat* c)
 	}
 	int boss[MAX_ENEMY_UNITS];
 	int bossCount = 0;
+	int topIndex  = NONE; // elite fights: the dearest unit is shown at boss size
+	int topCost   = 0;
 	for (int i = 0; i < r->enemy.count; i++) {
 		const EnemyUnit* u = &r->enemy.units[i];
 		int index          = combatAdd(c, 1, u->type, u->stars, combatHex(1, u->hex));
 		if (index != NONE && u->boss) {
 			boss[bossCount++] = index;
+			c->bossMask |= 1u << index;
 		}
+		if (index != NONE && u->type >= 0 && r->data->units[u->type].cost > topCost) {
+			topCost  = r->data->units[u->type].cost;
+			topIndex = index;
+		}
+	}
+	if (r->enemy.kind == COMBAT_ELITE && topIndex != NONE) {
+		c->bossMask |= 1u << topIndex;
 	}
 	combatApplyTraits(c);
 	runApplyPerks(r, c);
@@ -1653,9 +1663,11 @@ namespace {
 
 struct PresetUnit {
 	short enemyId; // EEnemyTypeID, looked up in the data so a retune can't break the preset
-	unsigned char stars;
-	unsigned char hex; // own-board hex: row * 7 + col, row 3 is the front
+	unsigned char stars; // 1-3, plus PRESET_BOSS: shown at boss size by a viewer (see Combat::bossMask)
+	unsigned char hex;   // own-board hex: row * 7 + col, row 3 is the front
 };
+
+enum { PRESET_BOSS = 0x80 };
 
 enum { PRESET_MAX_UNITS = 6 };
 
@@ -1692,7 +1704,7 @@ const Preset kPresets[] = {
 	// 6: a boss against a team: Beady Long Legs (Damagumo, 56, 3 star, alone in the front) against
 	//    Red Bulborb (2), Male Sheargrub (13), Yellow Wollywog (17) and Breadbug (38).
 	{ 4, 1, { { 2, 1, 24 }, { 13, 1, 22 }, { 17, 1, 26 }, { 38, 1, 17 }, { 0, 0, 0 }, { 0, 0, 0 } },
-	        { { 56, 3, 24 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } },
+	        { { 56, 3 | PRESET_BOSS, 24 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } } },
 };
 
 enum { PRESET_COUNT = (int)(sizeof(kPresets) / sizeof(kPresets[0])) };
@@ -1703,7 +1715,10 @@ void addPresetSide(Combat* c, const Data* data, const PresetUnit* units, int cou
 		int n = typeCount(data);
 		for (int t = 0; t < n; t++) {
 			if (data->units[t].enemyId == units[i].enemyId) {
-				combatAdd(c, side, t, units[i].stars, combatHex(side, units[i].hex));
+				int index = combatAdd(c, side, t, units[i].stars & ~PRESET_BOSS, combatHex(side, units[i].hex));
+				if (index != NONE && (units[i].stars & PRESET_BOSS)) {
+					c->bossMask |= 1u << index;
+				}
 				break;
 			}
 		}

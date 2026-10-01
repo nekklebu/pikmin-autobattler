@@ -276,6 +276,7 @@ struct Combat {
 	Event events[MAX_EVENTS]; // this tick's events only
 	int eventCount;
 	int chainDepth; // appended: nesting of death explosions while one resolves, capped
+	unsigned int bossMask; // appended: bit i set = fighter i is a boss-fight giant; only the viewer reads it (sizing)
 };
 
 void combatInit(Combat* c, const Data* data, unsigned int seed);

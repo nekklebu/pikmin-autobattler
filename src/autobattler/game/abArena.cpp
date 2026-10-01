@@ -1,4 +1,5 @@
 #include "autobattler/game/abArena.h"
+#include "autobattler/game/abTuning.h"
 #include "autobattler/ab_core.h"
 
 #include "types.h"
@@ -56,21 +57,21 @@ namespace {
 // ---------------------------------------------------------------------------
 
 enum {
-	ARENA_STAGE = 0, // index in /user/abe/vs/stages.txt
-	ARENA_EDIT  = 0, // layout edit used when that stage has a layout file, so the map is the same every boot
+	ARENA_STAGE = AB_STAGE, // index in /user/abe/vs/stages.txt (abTuning.h)
+	ARENA_EDIT  = AB_EDIT,  // layout edit used when that stage has a layout file, so the map is the same every boot
 	ARENA_SEED  = 1, // the seed of every preset, as in docs/autobattler/selfplay_expected.txt
 
 	// First preset to play; the arena plays from here to the last preset. 0: all of them
 	// (otherwise the compare script reports the earlier ones missing).
-	ARENA_FIRST_PRESET = 5,
+	ARENA_FIRST_PRESET = AB_FIRST_PRESET,
 
 	// 1: puppets are DISPLAYED as 1, 2 and 3 stars in turn (fighter index modulo 3), whatever the preset
 	// says, to check the star scaling on a preset that is all 1-star. Visual only: the fight is unchanged.
-	ARENA_DEMO_STARS = 1,
+	ARENA_DEMO_STARS = AB_DEMO_STARS,
 
 	// 1: a text label over every puppet: fighter number, enemy name, side (A/B) and the scale in percent
 	// read back from the model matrix the next draw uses.
-	ARENA_LABELS = 1,
+	ARENA_LABELS = AB_LABELS,
 
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
@@ -99,19 +100,19 @@ const f32 kHexRadiusMin     = 20.0f;
 const f32 kHexRadiusMax     = 40.0f;
 const f32 kBoardShare       = 0.45f; // board depth as a share of the distance between the two onyons
 const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii deep
-const f32 kStarScale        = 0.15f; // a puppet grows by this much per star above the first
-const f32 kModelFill        = 0.85f; // footprint radius as a share of the hex radius: 0.85 x 40 = 34, so about 68 across, the hex width (69)
+const f32 kStarScale        = AB_STAR_SCALE; // a puppet grows by this much per star above the first
+const f32 kModelFill        = AB_MODEL_FILL; // footprint radius as a share of the hex radius: 0.85 x 40 = 34, so about 68 across, the hex width (69)
 const f32 kSkelPad          = 1.25f; // the mesh reaches past the outermost joint by about this factor
-const f32 kMaxHeightInHex   = 4.0f;  // a puppet stands at most this many hex radii tall (long-legged bosses)
-const f32 kModelScaleMin    = 0.03f;
-const f32 kModelScaleMax    = 2.0f; // small enemies are scaled up to fill the hex, but not beyond this
-const f32 kHitWobble        = 0.12f; // squash-and-stretch amplitude on a hit, relative to the puppet's own scale
+const f32 kMaxHeightInHex   = AB_MAX_HEIGHT_HEXES;  // a puppet stands at most this many hex radii tall (long-legged bosses)
+const f32 kModelScaleMin    = AB_SCALE_MIN;
+const f32 kModelScaleMax    = AB_SCALE_MAX; // small enemies are scaled up to fill the hex, but not beyond this
+const f32 kHitWobble        = AB_HIT_WOBBLE; // squash-and-stretch amplitude on a hit, relative to the puppet's own scale
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
-const f32 kCamDistPerHex    = 26.0f;  // camera distance in hex radii
+const f32 kCamDistPerHex    = AB_CAM_DIST_HEXES;  // camera distance in hex radii
 const f32 kCamDistMin       = 300.0f;
 const f32 kCamDistMax       = 2000.0f;
-const f32 kCamPitch         = 0.96f; // radians above the horizon (55 degrees)
-const f32 kCamFov           = 30.0f; // degrees
+const f32 kCamPitch         = AB_CAM_PITCH; // radians above the horizon (55 degrees)
+const f32 kCamFov           = AB_CAM_FOV; // degrees
 const f32 kCamNear          = 1.0f;
 const f32 kCamFar           = 12800.0f;
 const f32 kSqrt3            = 1.7320508f;
@@ -399,20 +400,10 @@ struct SizeTune {
 	short enemyId;
 	short percent;
 };
-const SizeTune kSizeTune[] = {
-	{ ::Game::EnemyTypeID::EnemyID_KingChappy, 200 },    // Emperor Bulblax
-	{ ::Game::EnemyTypeID::EnemyID_Damagumo, 220 },      // Beady Long Legs
-	{ ::Game::EnemyTypeID::EnemyID_BigFoot, 220 },       // Raging Long Legs
-	{ ::Game::EnemyTypeID::EnemyID_Houdai, 190 },        // Man-at-Legs
-	{ ::Game::EnemyTypeID::EnemyID_SnakeWhole, 180 },    // Pileated Snagret
-	{ ::Game::EnemyTypeID::EnemyID_DangoMushi, 180 },    // Segmented Crawbster
-	{ ::Game::EnemyTypeID::EnemyID_SnakeCrow, 150 },     // Burrowing Snagret
-	{ ::Game::EnemyTypeID::EnemyID_Hanachirashi, 150 },  // Withering Blowhog
-	{ NONE, 100 }
-};
+const SizeTune kSizeTune[] = { AB_SIZE_BOSS_TABLE }; // abTuning.h; ends with enemyId -1
 
-// Footprint percent by cost 1..5 for units without an explicit entry.
-const short kCostTune[6] = { 100, 80, 95, 110, 130, 150 };
+// Footprint percent by cost 1..5 for units that are not boss giants (abTuning.h).
+const short kCostTune[6] = { 100, AB_COST_SIZE_1, AB_COST_SIZE_2, AB_COST_SIZE_3, AB_COST_SIZE_4, AB_COST_SIZE_5 };
 
 f32 sizeTune(int enemyId, bool boss)
 {

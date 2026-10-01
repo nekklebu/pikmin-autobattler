@@ -62,6 +62,11 @@ enum {
 	// 1: a text label over every puppet: fighter number, enemy name, side (A/B) and scale in percent.
 	ARENA_LABELS = 1,
 
+	// 1: scale experiment, ignores the normal sizing. Fighters 0-3 are shrunk to 2% with mScale only,
+	// fighters 4-7 with the J3D model's base scale only, fighters 8-11 with both. Whichever group
+	// is tiny on screen shows which method really changes the drawn size.
+	ARENA_SCALE_TEST = 1,
+
 	// 0: every preset gets its own floor load with only its own enemy types (the default).
 	// 1: one floor load registers every preset's enemy types and the presets play on it
 	//    in turn. Fallback if the floor reload between presets misbehaves; needs the
@@ -643,6 +648,20 @@ void spawnPuppet(int fighter)
 	puppetize(e);
 	int shownStars = ARENA_DEMO_STARS ? 1 + (fighter % 3) : (int)f->stars;
 	f32 scale      = fitToHex(e, shownStars);
+	if (ARENA_SCALE_TEST) {
+		int group = fighter / 4;
+		f32 tiny  = 0.02f;
+		f32 sc    = (group == 1) ? 1.0f : tiny; // mScale for groups 0 and 2
+		e->mScaleModifier = sc;
+		e->mScale         = Vector3f(sc);
+		if (e->mCollTree && e->mCollTree->mPart) {
+			e->mCollTree->mPart->setScale(sc);
+		}
+		if (group >= 1 && e->mModel && e->mModel->mJ3dModel) {
+			e->mModel->mJ3dModel->setBaseScale(tiny, tiny, tiny);
+		}
+		OSReport("AB SCALE TEST fighter=%d group=%d mScale=%d%% baseScale=%s\n", fighter, group, (int)(sc * 100.0f), group >= 1 ? "2%" : "100%");
+	}
 
 	p->enemy   = e;
 	p->anims   = findAnimSet(enemyId);

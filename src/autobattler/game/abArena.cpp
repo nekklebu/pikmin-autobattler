@@ -631,6 +631,14 @@ void setupPreset()
 	}
 
 	OSReport("AB PRESET %d setup fighters=%d\n", sArena.preset, c->fighterCount);
+	// The floor's own enemy generators birth any type that has a manager, and the arena registered
+	// exactly the preset's types with exactly its fighter counts, so a stray Kochappy or UjiA from a
+	// generator would take the pool's only object and fail the spawn (AB SPAWN DIAG inUse=limit).
+	// Clear them first. Once our puppets fill every pool nothing else can be born.
+	if (::Game::generalEnemyMgr) {
+		OSReport("AB PRESET %d clearing stray enemies\n", sArena.preset);
+		::Game::generalEnemyMgr->killAll();
+	}
 	for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
 		spawnPuppet(i);
 	}

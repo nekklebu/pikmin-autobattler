@@ -189,6 +189,12 @@ void preUserCallback(u16, OSContext*, u32, u32)
 	                   0 };
 
 	int i = 0;
+#ifdef AB_SELFPLAY
+	// Autobattler self-play runs with nobody at the controller: skip the button sequence so the
+	// crash log (registers, stack trace) goes to the OSReport log straight away.
+	OSReport("AB CRASH the crash log follows\n");
+	i = 10;
+#endif
 	// wait until all required inputs are in before passing, disable this if you want instant crash log
 	while (inputs[i]) {
 		u32 input;

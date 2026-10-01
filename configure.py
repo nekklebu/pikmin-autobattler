@@ -237,7 +237,8 @@ cflags_pikmin = [
 ]
 
 # Autobattler self-play arena (--ab-selfplay): the define goes to the autobattlerU
-# library and to the game files that hold its hooks; without the option both are empty.
+# library and to the game files that hold its hooks (gameflow, system, vsGameSection,
+# generalEnemyMgr); without the option both are empty.
 ab_selfplay_cflags = ["-DAB_SELFPLAY"] if args.ab_selfplay else []
 ab_selfplay_objects = ["autobattler/game/abArena.cpp"] if args.ab_selfplay else []
 
@@ -1941,7 +1942,7 @@ config.libs = [
         "progress_category": "game",
         "host": True,
         "objects": [
-            Object(Matching, "sysGCU/system.cpp"),
+            Object(Matching, "sysGCU/system.cpp", extra_cflags=ab_selfplay_cflags),
             Object(Matching, "sysGCU/section.cpp"),
             Object(Matching, "sysGCU/gameflow.cpp", extra_cflags=ab_selfplay_cflags),
             Object(Matching, "sysGCU/menuSection.cpp"),

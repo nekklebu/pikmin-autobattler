@@ -12,7 +12,7 @@ AB_SELFPLAY is always defined, as `configure.py --ab-selfplay` does, so the
 self-play arena (src/autobattler/game/) and the #ifdef AB_SELFPLAY hooks in
 game files are checked too, for example:
 
-    python tools/autobattler/mwcc_check.py src/sysGCU/gameflow.cpp \
+    python tools/autobattler/mwcc_check.py src/sysGCU/gameflow.cpp src/sysGCU/system.cpp \
         src/plugProjectKandoU/vsGameSection.cpp src/plugProjectYamashitaU/generalEnemyMgr.cpp
 """
 import os, pathlib, platform, re, stat, subprocess, sys

@@ -52,6 +52,12 @@ enum {
 	ARENA_EDIT  = 0, // layout edit used when that stage has a layout file, so the map is the same every boot
 	ARENA_SEED  = 1, // the seed of every preset, as in docs/autobattler/selfplay_expected.txt
 
+	// 0: every preset gets its own floor load with only its own enemy types (the default).
+	// 1: one floor load registers every preset's enemy types and the presets play on it
+	//    in turn. Fallback if the floor reload between presets misbehaves; needs the
+	//    enemy heap to hold the whole roster.
+	ARENA_ONE_LOAD = 0,
+
 	INTRO_FRAMES      = TICKS_PER_SECOND,     // puppets stand still for a second before the first tick
 	HOLD_FRAMES       = 3 * TICKS_PER_SECOND, // after EV_END
 	DEATH_MAX_FRAMES  = 75,                   // the carcass is removed at the end of the dead anim or after this
@@ -63,6 +69,7 @@ enum {
 	ENEMY_HEAP_MIN     = 0x100000, // below this the stock size is kept
 
 	ENEMY_ID_COUNT = ::Game::EnemyTypeID::EnemyID_COUNT,
+	RESULT_SLOTS   = 8, // finished presets shown on screen
 };
 
 const f32 kHexRadiusDefault = 30.0f; // world units, centre to corner, when the onyons can't be found
@@ -136,6 +143,23 @@ const AnimSet kAnimSets[] = {
 
 const AnimSet kNoAnims = { -1, -1, -1, -1, -1 };
 
+// Enemy types the arena never loads or spawns (spawnPuppet logs SPAWN FAIL
+// reason=skip-list). The fight and its AB RESULT line don't depend on the
+// puppets, so this is the quick way around an enemy that crashes or doesn't
+// fit in the enemy heap. Ends with NONE, e.g. { 56, 69, NONE } skips
+// Damagumo and BigFoot.
+const short kSkipEnemyIds[] = { NONE };
+
+bool skippedEnemy(int enemyId)
+{
+	for (int i = 0; kSkipEnemyIds[i] != NONE; i++) {
+		if (kSkipEnemyIds[i] == enemyId) {
+			return true;
+		}
+	}
+	return false;
+}
+
 const AnimSet* findAnimSet(int enemyId)
 {
 	for (int i = 0; i < (int)(sizeof(kAnimSets) / sizeof(kAnimSets[0])); i++) {
@@ -157,8 +181,17 @@ enum ArenaPhase {
 	PHASE_INTRO,    // stand still
 	PHASE_FIGHT,    // one core tick per frame
 	PHASE_HOLD,     // three seconds after EV_END
-	PHASE_TEARDOWN, // remove the puppets
+	PHASE_TEARDOWN, // remove the puppets, reload the floor for the next preset
 	PHASE_DONE,     // every preset played
+};
+
+// One finished preset, shown on screen in case OSReport never reaches the log.
+struct Result {
+	int done;
+	int winner;
+	int ticks;
+	int alive0, alive1;
+	int hp0, hp1;
 };
 
 struct Puppet {
@@ -193,6 +226,7 @@ struct Arena {
 	int frame;
 	int spawned;
 	int spawnFails;
+	int offFloor; // hexes with no floor found near the board height
 	bool cameraReady;
 	LookAtCamera* camera;
 	::Game::EnemyFSMState* puppetState;
@@ -200,6 +234,7 @@ struct Arena {
 	Combat combat;
 	Puppet puppets[MAX_FIGHTERS];
 	unsigned char animWarned[ENEMY_ID_COUNT];
+	Result results[RESULT_SLOTS];
 };
 
 Arena sArena;
@@ -236,8 +271,9 @@ Vector3f hexPos(int hex)
 }
 
 // Floor height under (x, z), or the fallback when the map has nothing sensible there.
-f32 groundY(f32 x, f32 z, f32 fallback)
+f32 groundY(f32 x, f32 z, f32 fallback, bool* found)
 {
+	*found = false;
 	if (!::Game::mapMgr) {
 		return fallback;
 	}
@@ -246,6 +282,7 @@ f32 groundY(f32 x, f32 z, f32 fallback)
 	if (y < fallback - kGroundSearch || y > fallback + kGroundSearch) {
 		return fallback;
 	}
+	*found = true;
 	return y;
 }
 
@@ -394,7 +431,8 @@ void startDeath(Puppet* p, int fighter)
 
 void setupBoard()
 {
-	Board& b = sArena.board;
+	Board& b        = sArena.board;
+	sArena.offFloor = 0;
 
 	Vector3f a(0.0f);
 	Vector3f c(0.0f);
@@ -435,7 +473,11 @@ void setupBoard()
 	}
 	b.rx = b.fz;
 	b.rz = -b.fx;
-	b.cy = groundY(b.cx, b.cz, (a.y + c.y) * 0.5f);
+	bool found;
+	b.cy = groundY(b.cx, b.cz, (a.y + c.y) * 0.5f, &found);
+	if (!found) {
+		OSReport("AB BOARD WARN no floor under the board centre, using the onyon height\n");
+	}
 
 	// Odd-r layout (ab_hex.cpp): odd rows shifted half a hex along the row.
 	f32 w = kSqrt3 * b.radius;
@@ -446,11 +488,14 @@ void setupBoard()
 		f32 depth = ((f32)row - 3.5f) * 1.5f * b.radius;
 		b.hx[hex] = b.cx + b.rx * along + b.fx * depth;
 		b.hz[hex] = b.cz + b.rz * along + b.fz * depth;
-		b.hy[hex] = groundY(b.hx[hex], b.hz[hex], b.cy);
+		b.hy[hex] = groundY(b.hx[hex], b.hz[hex], b.cy, &found);
+		if (!found) {
+			sArena.offFloor++;
+		}
 	}
 
-	OSReport("AB BOARD centre=%d,%d,%d forward=%d,%d/1000 hexRadius=%d onyonDist=%d\n", (int)b.cx, (int)b.cy, (int)b.cz,
-	         (int)(b.fx * 1000.0f), (int)(b.fz * 1000.0f), (int)b.radius, (int)dist);
+	OSReport("AB BOARD centre=%d,%d,%d forward=%d,%d/1000 hexRadius=%d onyonDist=%d offFloor=%d\n", (int)b.cx, (int)b.cy, (int)b.cz,
+	         (int)(b.fx * 1000.0f), (int)(b.fz * 1000.0f), (int)b.radius, (int)dist, sArena.offFloor);
 }
 
 // Our own LookAtCamera on viewport 0, behind side 0 and above the board. The
@@ -519,10 +564,19 @@ void spawnPuppet(int fighter)
 		sArena.spawnFails++;
 		return;
 	}
+	if (skippedEnemy(enemyId)) {
+		OSReport("AB SPAWN FAIL preset=%d type=%d enemyId=%d reason=skip-list\n", sArena.preset, (int)f->type, enemyId);
+		sArena.spawnFails++;
+		return;
+	}
 
 	const Board& b = sArena.board;
 	Vector3f pos   = hexPos(f->hex);
 	f32 dir        = f->side == 0 ? heading(b.fx, b.fz) : heading(-b.fx, -b.fz);
+
+	// Logged before the enemy's own code runs (birth, init), so a crash there names the enemy.
+	OSReport("AB SPAWN preset=%d fighter=%d side=%d type=%d enemyId=%d (%s) hex=%d\n", sArena.preset, fighter, (int)f->side, (int)f->type,
+	         enemyId, enemyName(enemyId), (int)f->hex);
 
 	::Game::EnemyBirthArg arg;
 	arg.mPosition        = pos;
@@ -557,8 +611,7 @@ void spawnPuppet(int fighter)
 	playMotion(p, p->anims->idle);
 	sArena.spawned++;
 
-	OSReport("AB SPAWN preset=%d fighter=%d side=%d type=%d enemyId=%d (%s) hex=%d scale=%d%%\n", sArena.preset, fighter, (int)f->side,
-	         (int)f->type, enemyId, enemyName(enemyId), (int)f->hex, (int)(scale * 100.0f));
+	OSReport("AB SPAWN OK preset=%d fighter=%d scale=%d%%\n", sArena.preset, fighter, (int)(scale * 100.0f));
 }
 
 void setupPreset()
@@ -579,16 +632,24 @@ void setupPreset()
 	         (int)(JKRGetCurrentHeap()->getTotalFreeSize() >> 10));
 }
 
-void teardownPreset()
+// Forgets every puppet. Before a floor reload they are left alive, as the stock
+// game leaves a floor's enemies when it goes down a hole: clearHeap frees them
+// with the whole floor heap. After the last preset they are killed quietly.
+void teardownPreset(bool reload)
 {
 	int removed = 0;
 	for (int i = 0; i < MAX_FIGHTERS; i++) {
-		if (sArena.puppets[i].enemy) {
-			killPuppet(&sArena.puppets[i], true);
+		Puppet* p = &sArena.puppets[i];
+		if (p->enemy) {
+			if (reload) {
+				p->enemy = nullptr;
+			} else {
+				killPuppet(p, true);
+			}
 			removed++;
 		}
 	}
-	OSReport("AB PRESET %d teardown removed=%d\n", sArena.preset, removed);
+	OSReport("AB PRESET %d teardown removed=%d%s\n", sArena.preset, removed, reload ? " (floor reload)" : "");
 }
 
 void logResult()
@@ -604,6 +665,17 @@ void logResult()
 		}
 	}
 	OSReport(AB_RESULT_FORMAT, sArena.preset, (unsigned int)ARENA_SEED, c->winner, c->tick, alive[0], alive[1], hp[0], hp[1]);
+
+	if (sArena.preset >= 0 && sArena.preset < RESULT_SLOTS) {
+		Result* r = &sArena.results[sArena.preset];
+		r->done   = 1;
+		r->winner = c->winner;
+		r->ticks  = c->tick;
+		r->alive0 = alive[0];
+		r->alive1 = alive[1];
+		r->hp0    = hp[0];
+		r->hp1    = hp[1];
+	}
 }
 
 void endFight()
@@ -777,16 +849,24 @@ void animatePuppets()
 	}
 }
 
-void arenaUpdate()
+void finishAll()
+{
+	OSReport("AB SELFPLAY DONE\n");
+	sArena.phase = PHASE_DONE;
+}
+
+void arenaUpdate(::Game::VsGameSection* section)
 {
 	switch (sArena.phase) {
 	case PHASE_START:
 		setupBoard();
 		setupCamera();
-		sArena.preset      = 0;
-		sArena.presetCount = selfplayPresetCount();
-		sArena.phase       = sArena.presetCount > 0 ? PHASE_SETUP : PHASE_TEARDOWN;
-		OSReport("AB ARENA start presets=%d\n", sArena.presetCount);
+		OSReport("AB ARENA start preset=%d of %d\n", sArena.preset, sArena.presetCount);
+		if (sArena.preset < sArena.presetCount) {
+			sArena.phase = PHASE_SETUP;
+		} else {
+			finishAll();
+		}
 		break;
 
 	case PHASE_SETUP:
@@ -799,6 +879,7 @@ void arenaUpdate()
 		animatePuppets();
 		if (++sArena.frame >= INTRO_FRAMES) {
 			sArena.phase = PHASE_FIGHT;
+			OSReport("AB PRESET %d fight\n", sArena.preset);
 		}
 		break;
 
@@ -814,18 +895,30 @@ void arenaUpdate()
 		}
 		break;
 
-	case PHASE_TEARDOWN:
-		if (sArena.preset < sArena.presetCount) {
-			teardownPreset();
-			sArena.preset++;
+	case PHASE_TEARDOWN: {
+		// Each preset gets a fresh floor that loads only its own enemy types
+		// (arenaPrepareEnemies), so the enemy heap never holds every roster
+		// model at once. The reload is the stock one: LoadState with
+		// mNeedClearHeap, as when the game goes down a hole, then the 15 s VS
+		// load countdown, then this state again.
+		bool more   = sArena.preset + 1 < sArena.presetCount;
+		bool reload = more && !ARENA_ONE_LOAD;
+		teardownPreset(reload);
+		sArena.preset++;
+		if (!more) {
+			finishAll();
+			break;
 		}
-		if (sArena.preset < sArena.presetCount) {
-			sArena.phase = PHASE_SETUP;
-		} else {
-			OSReport("AB SELFPLAY DONE\n");
-			sArena.phase = PHASE_DONE;
+		if (!reload) {
+			sArena.phase = PHASE_SETUP; // ARENA_ONE_LOAD: the next preset on the same floor
+			break;
 		}
+		OSReport("AB PRESET %d reload floor\n", sArena.preset);
+		sArena.phase = PHASE_IDLE;
+		::Game::VsGame::LoadArg load(0, 1, true); // load type 1: LoadState transits back to VGS_VS
+		section->mFsm->transit(section, ::Game::VsGame::VGS_Load, &load);
 		break;
+	}
 
 	default: // PHASE_IDLE, PHASE_DONE
 		break;
@@ -855,8 +948,12 @@ struct ArenaState : public ::Game::VsGame::State {
 		for (int i = 0; i < ENEMY_ID_COUNT; i++) {
 			sArena.animWarned[i] = 0;
 		}
-		sArena.phase = PHASE_START;
-		OSReport("AB ARENA enter heapFree=%dKB\n", (int)(JKRGetCurrentHeap()->getTotalFreeSize() >> 10));
+		for (int i = 0; i < MAX_FIGHTERS; i++) {
+			sArena.puppets[i].enemy = nullptr; // the floor heap was cleared: no enemy from an earlier preset survives
+		}
+		sArena.cameraReady = false;
+		sArena.phase       = PHASE_START;
+		OSReport("AB ARENA enter preset=%d heapFree=%dKB\n", sArena.preset, (int)(JKRGetCurrentHeap()->getTotalFreeSize() >> 10));
 	}
 
 	virtual void exec(::Game::VsGameSection* section)
@@ -865,10 +962,15 @@ struct ArenaState : public ::Game::VsGame::State {
 		if (::Game::gameSystem->paused()) {
 			return;
 		}
-		arenaUpdate();
+		arenaUpdate(section); // may transit to VGS_Load: nothing after this may touch the state
 	}
 
-	virtual void cleanup(::Game::VsGameSection* section) { OSReport("AB ARENA leave\n"); }
+	virtual void cleanup(::Game::VsGameSection* section)
+	{
+		::Game::gameSystem->resetFlag(::Game::GAMESYS_IsPlaying); // as GameState::cleanup
+		sArena.cameraReady = false;                               // the floor reload gives viewport 0 back to the PlayCamera
+		OSReport("AB ARENA leave\n");
+	}
 
 	virtual void draw(::Game::VsGameSection* section, Graphics& gfx)
 	{
@@ -895,6 +997,17 @@ struct ArenaState : public ::Game::VsGame::State {
 		} else {
 			print.print(40.0f, 40.0f, "AB preset %d of %d  tick %d", sArena.preset, sArena.presetCount, sArena.combat.tick);
 		}
+		// Every finished preset, so a screenshot can stand in for the log.
+		f32 y = 60.0f;
+		for (int i = 0; i < RESULT_SLOTS; i++) {
+			const Result* r = &sArena.results[i];
+			if (!r->done) {
+				continue;
+			}
+			print.print(40.0f, y, "%d: winner=%d ticks=%d alive=%d/%d hp=%d/%d", i, r->winner, r->ticks, r->alive0, r->alive1, r->hp0,
+			            r->hp1);
+			y += 16.0f;
+		}
 	}
 };
 
@@ -908,6 +1021,16 @@ void arenaBoot(::Game::VsGameSection* section)
 {
 	OSReport("AB BOOT selfplay presets=%d units=%d heapFree=%dKB\n", selfplayPresetCount(), defaultData()->unitCount,
 	         (int)(JKRGetCurrentHeap()->getTotalFreeSize() >> 10));
+
+	// Set once per boot: the floor reloads between presets keep these.
+	sArena.preset      = 0;
+	sArena.presetCount = selfplayPresetCount();
+	for (int i = 0; i < RESULT_SLOTS; i++) {
+		sArena.results[i].done = 0;
+	}
+	for (int i = 0; i < MAX_FIGHTERS; i++) {
+		sArena.puppets[i].enemy = nullptr;
+	}
 
 	int stage                       = ARENA_STAGE;
 	int stageCount                  = section->mVsStageList ? section->mVsStageList->mStageData.getChildCount() : 0;
@@ -946,28 +1069,38 @@ int arenaPrepareEnemies(::Game::GeneralEnemyMgr* mgr, int heapSize)
 		return heapSize;
 	}
 
-	// The most copies of each enemy type that any one preset fields. Presets
-	// run one at a time and the pool objects are reused, so this is the count.
+	// Only the preset about to be played: every preset gets its own floor load
+	// (see PHASE_TEARDOWN), so the enemy heap holds one preset's models at a
+	// time. With ARENA_ONE_LOAD, every preset: the most copies of each type that
+	// any one preset fields, since the pool objects are reused between presets.
 	unsigned char counts[ENEMY_ID_COUNT];
 	unsigned char inPreset[ENEMY_ID_COUNT];
 	for (int id = 0; id < ENEMY_ID_COUNT; id++) {
 		counts[id] = 0;
 	}
 	const Data* data = defaultData();
-	Combat* c        = &sArena.combat; // scratch: the arena sets it up again per preset
-	for (int preset = 0; preset < selfplayPresetCount(); preset++) {
-		selfplaySetup(c, data, preset, ARENA_SEED);
+	Combat* c        = &sArena.combat;                      // scratch: PHASE_SETUP sets it up again
+	int preset       = ARENA_ONE_LOAD ? -1 : sArena.preset; // -1 in the log: all presets
+	int first        = ARENA_ONE_LOAD ? 0 : sArena.preset;
+	int last         = ARENA_ONE_LOAD ? selfplayPresetCount() - 1 : sArena.preset;
+	if (first < 0 || last >= selfplayPresetCount() || first > last) {
+		OSReport("AB ENEMY SKIP preset=%d out of range, no enemy types\n", sArena.preset);
+	}
+	for (int pr = first; pr >= 0 && pr <= last && pr < selfplayPresetCount(); pr++) {
+		selfplaySetup(c, data, pr, ARENA_SEED);
 		for (int id = 0; id < ENEMY_ID_COUNT; id++) {
 			inPreset[id] = 0;
 		}
-		for (int i = 0; i < c->fighterCount; i++) {
+		for (int i = 0; i < c->fighterCount && i < MAX_FIGHTERS; i++) {
 			int type = c->fighters[i].type;
-			int id   = (type >= 0 && type < data->unitCount) ? data->units[type].enemyId : NONE;
+			int id   = (type >= 0 && type < data->unitCount) ? (int)data->units[type].enemyId : (int)NONE;
 			if (id < 0 || id >= ENEMY_ID_COUNT) {
-				OSReport("AB ENEMY SKIP preset=%d type=%d enemyId=%d\n", preset, type, id);
+				OSReport("AB ENEMY SKIP preset=%d type=%d enemyId=%d\n", pr, type, id);
 				continue;
 			}
-			inPreset[id]++;
+			if (inPreset[id] < 255) {
+				inPreset[id]++;
+			}
 			if (inPreset[id] > counts[id]) {
 				counts[id] = inPreset[id];
 			}
@@ -982,12 +1115,16 @@ int arenaPrepareEnemies(::Game::GeneralEnemyMgr* mgr, int heapSize)
 		if (!counts[id]) {
 			continue;
 		}
+		if (skippedEnemy(id)) {
+			OSReport("AB ENEMY SKIP enemyId=%d reason=skip-list\n", id);
+			continue;
+		}
 		if (!::Game::EnemyInfoFunc::getEnemyInfo(id, 0xFFFF)) {
 			OSReport("AB ENEMY SKIP enemyId=%d reason=no-info\n", id);
 			continue;
 		}
 		mgr->addEnemyNum(id, counts[id], nullptr);
-		OSReport("AB ENEMY REGISTER enemyId=%d (%s) count=%d\n", id, enemyName(id), (int)counts[id]);
+		OSReport("AB ENEMY REGISTER preset=%d enemyId=%d (%s) count=%d\n", preset, id, enemyName(id), (int)counts[id]);
 		types++;
 	}
 

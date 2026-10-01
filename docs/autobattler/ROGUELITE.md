@@ -198,3 +198,25 @@ Numbers live in `ab_data.cpp` (`kTuning`, relic, augment and template tables), s
   (+1 XP after every combat) adds 16 points for greedy and Haggler's Badge (rerolls cost 1) adds 11. Not yet retuned.
 - **Known open.** Combat length sits at 12.0 s against a target of 12 to 25, and Breadbug (the team-wide starting-mana
   trait with a threshold of 1) is on 60% of winning boards, right at the cap: both are margins of a few percent.
+
+## Pikmin squad (design agreed, not built)
+
+Pikmin are the tactician's tools. Olimar carries a **squad** of Pikmin, each with its own effect, and
+throws them into a fight. This is the "Olimar is the tactician" idea from `PLAN.md`.
+
+- **A squad:** a limited number of Pikmin carried through the run, each of a color. Colors do
+  different things when thrown at a hex, for example: Red sets enemies on fire, Yellow chains
+  electricity, Blue shields or heals, Purple stuns, White poisons. Exact numbers are for the build.
+- **Throws:** each Pikmin is a throw per combat. **Pikmin return after the fight**, with a
+  cooldown inside a fight. The squad grows, not the number of charges per fight.
+- **Star-ups:** Pikmin star up like units do, so duplicates of a color merge into a stronger one.
+- **Where they come from:**
+  - **Sprouts (encounter node):** a new non-combat node. Pluck Pikmin and **choose one of three**.
+    This is the main source.
+  - **Shop pellets:** the shop sells Pikmin pellets, **capped at 1 or 2 purchases per shop**, so the
+    shop can fix a color gap but can't buy the whole squad.
+  - **Squad size** is a run-long upgrade, through treasure relics.
+- **Flavor, cheap:** relics are Pikmin 2 treasures; an act is a cave and its boss is the floor boss.
+
+Open: the exact effect of each color per star level; how a throw is aimed in the first (menu-less)
+version; squad size at the start of a run.

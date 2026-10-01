@@ -14,6 +14,9 @@
 #include "Dolphin/os.h"
 #include "Game/EnemyAnimatorBase.h"
 #include "Game/EnemyBase.h"
+#include "Game/Entities/BigFoot.h"
+#include "Game/Entities/Damagumo.h"
+#include "Game/Entities/Houdai.h"
 #include "Game/EnemyMgrBase.h"
 #include "Game/EnemyStateMachine.h"
 #include "Game/GameSystem.h"
@@ -406,6 +409,31 @@ f32 fitToHex(::Game::EnemyBase* e, int stars)
 	return scale;
 }
 
+// The leg-walking bosses build their leg joints from unit-length axes, so their legs ignore the
+// body's mScale. IKSystemMgr::checkJointScaleOn keeps the legs' scale (the game uses it for the
+// scalable BigTreasure); the three bosses never switch it on themselves.
+void scaleIkLegs(::Game::EnemyBase* e, int enemyId)
+{
+	::Game::IKSystemMgr* ik = nullptr;
+	switch (enemyId) {
+	case ::Game::EnemyTypeID::EnemyID_Damagumo:
+		ik = static_cast< ::Game::Damagumo::Obj*>(e)->mIkSystemMgr;
+		break;
+	case ::Game::EnemyTypeID::EnemyID_BigFoot:
+		ik = static_cast< ::Game::BigFoot::Obj*>(e)->mIkSystemMgr;
+		break;
+	case ::Game::EnemyTypeID::EnemyID_Houdai:
+		ik = static_cast< ::Game::Houdai::Obj*>(e)->mIkSystemMgr;
+		break;
+	default:
+		return;
+	}
+	OSReport("AB LEGSCALE enemyId=%d ikMgr=%s\n", enemyId, ik ? "yes" : "NO");
+	if (ik) {
+		ik->checkJointScaleOn();
+	}
+}
+
 void startGlide(Puppet* p, int hexTo, int ticks)
 {
 	if (!validHex(hexTo)) {
@@ -639,6 +667,7 @@ void spawnPuppet(int fighter)
 	puppetize(e);
 	int shownStars = ARENA_DEMO_STARS ? 1 + (fighter % 3) : (int)f->stars;
 	f32 scale      = fitToHex(e, shownStars);
+	scaleIkLegs(e, enemyId);
 	if (ARENA_SCALE_TEST) {
 		int group = fighter / 4;
 		f32 tiny  = 0.02f;

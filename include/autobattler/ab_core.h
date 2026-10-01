@@ -132,6 +132,30 @@ enum BonusKind {
 	BONUS_COUNT,
 };
 
+// Family mechanics. A trait with an effect other than EFFECT_NONE gives its units a
+// mechanic instead of (or besides) a stat bonus; `params[tier]` are its numbers, in
+// the order listed here. ab_traits.cpp copies them into Fighter::fx at the start of a
+// fight and ab_combat.cpp plays them. Roles keep EFFECT_NONE and their `bonus`.
+enum EffectKind {
+	EFFECT_NONE,
+	EFFECT_DEVOUR,   // a kill heals p0% of max hp and adds p1% attack for the fight, at most p2 stacks
+	EFFECT_RAGE,     // below p0% hp (once): attack cooldown cut by p1%, damage taken cut by p2%
+	EFFECT_VOLATILE, // on death, p0% of its attack as damage to every enemy within p1 hexes (chains are capped)
+	EFFECT_BREATH,   // ability radius +p0; enemies it hits burn for p1% of its power and are slowed p2% for p3 ticks
+	EFFECT_BOUNCE,   // slam, blast and strike repeat p0 times on the nearest enemy not yet hit, at p1% power
+	EFFECT_SWARM,    // +p0% attack per other trait type on the board and +p2% flat; the first attack gets +p1%
+	EFFECT_SHELL,    // ignores the first p0 hits (burn excepted), then the shell is gone
+	EFFECT_STOMP,    // an attack also hits the neighbours of its target for p0% attack; p1 = 1 pushes them back a hex
+	EFFECT_AMBUSH,   // hits that leave an enemy under p0% hp kill it; the first attack gets +p1%
+	EFFECT_PINCH,    // each hit strips p0 armor from the target, at most p1 per target
+	EFFECT_HOARD,    // run layer only: +p0 gold for each combat won, +p1 to the interest cap
+	EFFECT_COUNT,
+};
+
+enum {
+	EFFECT_PARAMS = 4,
+};
+
 struct TraitDef {
 	const char* name;
 	unsigned char element;  // for BONUS_RESIST_ELEM, else ELEM_NONE
@@ -140,6 +164,9 @@ struct TraitDef {
 	unsigned char tierCount;
 	unsigned char thresholds[MAX_TRAIT_TIERS]; // distinct unit types needed per tier, ascending
 	short values[MAX_TRAIT_TIERS];             // bonus value per tier
+	// Appended: the family mechanic (see EffectKind). A trait may have both a bonus and an effect.
+	unsigned char effect;                      // EffectKind
+	short params[MAX_TRAIT_TIERS][EFFECT_PARAMS];
 };
 
 struct Data {
@@ -154,6 +181,21 @@ const Data* defaultData(); // the shipped roster
 // ---------------------------------------------------------------------------
 // ab_combat.cpp: one fight between two sides, stepped tick by tick
 // ---------------------------------------------------------------------------
+
+// One fighter's family mechanics, filled by combatApplyTraits (all zero = none).
+// The fields ending in Stacks, Hits, Stripped, Ticks and `raging` are fight state.
+struct FamilyFx {
+	short devourHealPct, devourAtkPct, devourCap, devourStacks;
+	short rageBelowPct, rageHastePct, rageResistPct, raging;
+	short volatilePct, volatileRadius;
+	short castRadius, castBurnPct, castSlowPct, castStatusTicks;
+	short bounces, bouncePct;
+	short shellHits;
+	short stompPct, stompPush;
+	short executePct, firstHitPct; // firstHitPct is spent by the first attack
+	short pinchArmor, pinchCap, armorStripped; // armorStripped: taken from this fighter so far
+	short slowTicks, slowPct;                  // this fighter is slowed
+};
 
 struct Fighter {
 	signed char type; // index into Data::units
@@ -182,6 +224,7 @@ struct Fighter {
 	short lifestealPct;
 	int damageDealt; // stats for balance runs
 	int damageTaken;
+	FamilyFx fx;     // appended: family mechanics
 };
 
 enum EventKind {
@@ -193,6 +236,23 @@ enum EventKind {
 	EV_STUN,   // b is stunned for value ticks
 	EV_DIE,    // a dies
 	EV_END,    // combat over, value: winner
+	// Appended kinds. A viewer that doesn't know them can ignore them: hp, positions and
+	// deaths all reach it through the events above.
+	EV_EXPLODE, // a (already dead) explodes at hexFrom, value: damage per enemy hit, element set
+	EV_PROC,    // a family mechanic fired, value: a ProcKind; see ProcKind for a, b and the hexes
+};
+
+enum ProcKind {
+	PROC_DEVOUR,  // a ate b: healed and gained attack
+	PROC_RAGE,    // a enraged
+	PROC_SHELL,   // b's shell ate a hit from a
+	PROC_BOUNCE,  // a's ability bounced from hexFrom to hexTo, b is the new target
+	PROC_STOMP,   // a's attack stomped around b at hexTo
+	PROC_EXECUTE, // a executed b
+	PROC_AMBUSH,  // a's first attack got its bonus
+	PROC_PINCH,   // a stripped armor from b
+	PROC_SLOW,    // a slowed b
+	PROC_BURN,    // a set b alight with its breath
 };
 
 struct Event {
@@ -215,6 +275,7 @@ struct Combat {
 	int winner; // NONE while running; 0 or 1; 2 for a draw at COMBAT_TICK_LIMIT
 	Event events[MAX_EVENTS]; // this tick's events only
 	int eventCount;
+	int chainDepth; // appended: nesting of death explosions while one resolves, capped
 };
 
 void combatInit(Combat* c, const Data* data, unsigned int seed);

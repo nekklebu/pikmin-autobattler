@@ -641,6 +641,99 @@ void testShop()
 }
 
 // ---------------------------------------------------------------------------
+// Breadbug hoard: the family's mechanic lives in the run layer, not in combat
+// ---------------------------------------------------------------------------
+
+void testHoard()
+{
+	const Data* d = data();
+	int hoard     = NONE;
+	for (int t = 0; t < d->traitCount; t++) {
+		if (d->traits[t].effect == EFFECT_HOARD) {
+			hoard = t;
+		}
+	}
+	CHECK(hoard != NONE);
+	const TraitDef& tr = d->traits[hoard];
+	CHECK_EQ(strcmp(tr.name, "Breadbug"), 0);
+	CHECK_EQ(tr.bonus, BONUS_NONE); // the old team-wide starting mana is gone
+
+	int types[MAX_UNIT_TYPES];
+	int n = 0;
+	for (int i = 0; i < d->unitCount; i++) {
+		for (int k = 0; k < MAX_UNIT_TRAITS; k++) {
+			if (d->units[i].traits[k] == hoard) {
+				types[n++] = i;
+			}
+		}
+	}
+	CHECK(n >= tr.thresholds[tr.tierCount - 1]);
+
+	static Run r;
+	const int act0 = rdata()->tuning->acts[0].income;
+	runStart(&r, d, 31, 2);
+	for (int h = 0; h < SIDE_HEXES; h++) {
+		r.player.board[h].type  = NONE;
+		r.player.board[h].stars = 0;
+	}
+	r.player.gold = 100; // interest 10, over the base cap of 5
+
+	// No unit with the trait on the board: the base rules.
+	CHECK_EQ(runInterestCap(&r), 5);
+	CHECK_EQ(runIncomeNow(&r, 0), act0 + 5);
+	CHECK_EQ(runIncomeNow(&r, 1), act0 + 5 + rdata()->tuning->winGold);
+
+	// One to all of the types: the highest tier reached applies; copies of a type count once.
+	for (int count = 1; count <= n; count++) {
+		for (int h = 0; h < SIDE_HEXES; h++) {
+			r.player.board[h].type  = NONE;
+			r.player.board[h].stars = 0;
+		}
+		for (int i = 0; i < count; i++) {
+			r.player.board[i].type       = (signed char)types[i];
+			r.player.board[i].stars      = 1;
+			r.player.board[10 + i].type  = (signed char)types[i]; // a second copy of each
+			r.player.board[10 + i].stars = 1;
+		}
+		int tier  = traitTier(&tr, count);
+		int gold  = tier == NONE ? 0 : tr.params[tier][0];
+		int cap   = tier == NONE ? 0 : tr.params[tier][1];
+		CHECK_EQ(runInterestCap(&r), 5 + cap);
+		CHECK_EQ(runIncomeNow(&r, 0), act0 + 5 + cap);
+		CHECK_EQ(runIncomeNow(&r, 1), act0 + 5 + cap + rdata()->tuning->winGold + gold);
+	}
+
+	// The top tier is worth something real, and a unit on the bench does not count.
+	int topGold = tr.params[tr.tierCount - 1][0];
+	int topCap  = tr.params[tr.tierCount - 1][1];
+	CHECK(topGold + topCap > 0);
+	CHECK(tr.params[tr.tierCount - 1][0] >= tr.params[0][0] && tr.params[tr.tierCount - 1][1] >= tr.params[0][1]);
+	for (int h = 0; h < SIDE_HEXES; h++) {
+		r.player.board[h].type = NONE;
+	}
+	r.player.bench[0].type  = (signed char)types[0];
+	r.player.bench[0].stars = 1;
+	CHECK_EQ(runInterestCap(&r), 5);
+
+	// The payout after a combat matches the preview, with the board that fought it.
+	runStart(&r, d, 33, 2);
+	runLeaveShop(&r);
+	runEnterNode(&r);
+	for (int h = 0; h < SIDE_HEXES; h++) {
+		r.player.board[h].type = NONE;
+	}
+	for (int i = 0; i < n && i < 3; i++) {
+		r.player.board[21 + i].type  = (signed char)types[i];
+		r.player.board[21 + i].stars = 3;
+	}
+	r.player.gold = 100;
+	int winPay    = runIncomeNow(&r, 1);
+	int lossPay   = runIncomeNow(&r, 0);
+	int winner    = runResolveCombat(&r);
+	CHECK_EQ(r.lastIncome, winner == 0 ? winPay : lossPay);
+}
+
+// ---------------------------------------------------------------------------
 // Combat and the loss rules
 // ---------------------------------------------------------------------------
 
@@ -1666,11 +1759,12 @@ void testPresets()
 {
 	CHECK_EQ(selfplayPresetCount(), 7);
 	// docs/autobattler/selfplay_expected.txt (seed 1): winner, ticks, alive0, alive1, hp0, hp1.
-	static const int kWant[6][6] = {
-		{ 0, 211, 2, 0, 924, 0 },   { 0, 573, 1, 0, 52, 0 },    { 1, 414, 0, 1, 0, 482 },
-		{ 1, 961, 0, 1, 0, 1989 },  { 0, 253, 2, 0, 2997, 0 },  { 1, 266, 0, 4, 0, 5539 },
+	static const int kWant[7][6] = {
+		{ 0, 213, 1, 0, 577, 0 },   { 0, 442, 1, 0, 75, 0 },    { 1, 241, 0, 1, 0, 984 },
+		{ 1, 888, 0, 1, 0, 2506 },  { 0, 201, 2, 0, 2459, 0 },  { 1, 221, 0, 6, 0, 6348 },
+		{ 1, 353, 0, 1, 0, 99 },
 	};
-	for (int preset = 0; preset < 6; preset++) {
+	for (int preset = 0; preset < 7; preset++) {
 		Combat c;
 		selfplaySetup(&c, data(), preset, 1);
 		combatRun(&c);
@@ -1694,8 +1788,8 @@ void testPresets()
 	selfplaySetup(&c, data(), 99, 1);
 	CHECK_EQ(c.fighterCount, 0);
 	char line[128];
-	sprintf(line, AB_RESULT_FORMAT, 0, 1u, 0, 211, 2, 0, 924, 0);
-	CHECK(strcmp(line, "AB RESULT preset=0 seed=1 winner=0 ticks=211 alive0=2 alive1=0 hp0=924 hp1=0\n") == 0);
+	sprintf(line, AB_RESULT_FORMAT, 0, 1u, 0, 213, 1, 0, 577, 0);
+	CHECK(strcmp(line, "AB RESULT preset=0 seed=1 winner=0 ticks=213 alive0=1 alive1=0 hp0=577 hp1=0\n") == 0);
 }
 
 } // namespace
@@ -1707,6 +1801,7 @@ int main()
 	testEnemies();
 	testStart();
 	testShop();
+	testHoard();
 	testLossRules();
 	testWinRules();
 	testActEnds();

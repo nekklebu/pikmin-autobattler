@@ -34,6 +34,66 @@ int fighterTotal(const Combat* c)
 	return n > MAX_FIGHTERS ? MAX_FIGHTERS : n;
 }
 
+int maxInt(int a, int b) { return a > b ? a : b; }
+
+// Copies the tier's family mechanic into the fighter. `count` is the number of distinct
+// types of the trait on the side; swarm adds to the attack percent.
+void applyEffect(Fighter& f, const TraitDef& trait, int tier, int count, int* attackPct)
+{
+	const short* p = trait.params[tier];
+	FamilyFx& fx   = f.fx;
+	switch (trait.effect) {
+	case EFFECT_DEVOUR:
+		fx.devourHealPct = p[0];
+		fx.devourAtkPct  = p[1];
+		fx.devourCap     = p[2];
+		break;
+	case EFFECT_RAGE:
+		fx.rageBelowPct   = p[0];
+		fx.rageHastePct   = p[1];
+		fx.rageResistPct  = p[2];
+		break;
+	case EFFECT_VOLATILE:
+		fx.volatilePct    = p[0];
+		fx.volatileRadius = p[1];
+		break;
+	case EFFECT_BREATH:
+		fx.castRadius      = p[0];
+		fx.castBurnPct     = p[1];
+		fx.castSlowPct     = p[2];
+		fx.castStatusTicks = p[3];
+		break;
+	case EFFECT_BOUNCE:
+		fx.bounces   = p[0];
+		fx.bouncePct = p[1];
+		break;
+	case EFFECT_SWARM:
+		*attackPct += p[2];
+		if (count > 1) {
+			*attackPct += p[0] * (count - 1);
+		}
+		fx.firstHitPct = (short)maxInt(fx.firstHitPct, p[1]);
+		break;
+	case EFFECT_SHELL:
+		fx.shellHits = p[0];
+		break;
+	case EFFECT_STOMP:
+		fx.stompPct  = p[0];
+		fx.stompPush = p[1];
+		break;
+	case EFFECT_AMBUSH:
+		fx.executePct  = p[0];
+		fx.firstHitPct = (short)maxInt(fx.firstHitPct, p[1]);
+		break;
+	case EFFECT_PINCH:
+		fx.pinchArmor = p[0];
+		fx.pinchCap   = p[1];
+		break;
+	default: // EFFECT_HOARD is the run layer's
+		break;
+	}
+}
+
 bool validType(const Data* data, int type) { return type >= 0 && type < data->unitCount && type < MAX_UNIT_TYPES; }
 
 } // namespace
@@ -183,6 +243,9 @@ void combatApplyTraits(Combat* c)
 					break;
 				default:
 					break;
+				}
+				if (trait.effect != EFFECT_NONE) {
+					applyEffect(f, trait, tier, counts[t], &attackPct[i]);
 				}
 			}
 		}

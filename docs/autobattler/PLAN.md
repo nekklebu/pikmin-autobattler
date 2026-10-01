@@ -103,6 +103,35 @@ Count distinct unit types per trait on a side. The highest reached tier applies:
 are totals, not cumulative. `teamWide` bonuses go to the whole side, others only to units with
 the trait. HP bonuses raise current HP too; haste never takes `attackTicks` below 5.
 
+Two kinds of trait share the table (`TraitDef`):
+- **Roles** (Chomper, Bruiser, Spitter, Bomber, Guardian) give a stat bonus: `bonus` and
+  `values[tier]`, as before.
+- **Families** give a mechanic: `effect` (an `EffectKind`) and `params[tier][4]`, whose meaning
+  depends on the effect. `combatApplyTraits` copies the tier's numbers into `Fighter::fx`
+  (`FamilyFx`) and `ab_combat.cpp` plays them through a few hooks (on hit, on kill, on death,
+  below half hp, on cast, first attack, start of fight). The combat stays free of rng and
+  deterministic. Death explosions nest at most 3 deep, so nothing can loop.
+
+Family mechanics (`params`; all percents are integers; tiers are by distinct unit types):
+
+| Family | Tiers | Mechanic |
+| --- | --- | --- |
+| Grub-dog | 2 / 4 / 6 | DEVOUR: a kill heals 12 / 18 / 26% of max hp and gives +6 / 9 / 13% attack (of the current attack) for the rest of the fight, at most 5 / 8 / 10 kills stack (the heal always works). |
+| Bulbear | 1 / 2 / 3 | RAGE: once, below 50% hp the attack cooldown is cut by 25 / 40 / 55% and damage taken by 16 / 30 / 42%. |
+| Dweevil | 1 / 2 / 3 | VOLATILE: on death it explodes for 80 / 130 / 220% of its attack (its own element, armor and resist apply) to every enemy within 1 / 1 / 2 hexes. Explosions that kill a volatile enemy chain, at most 3 deep. |
+| Blowhog | 1 / 2 / 3 | BREATH: its ability reaches +1 / +1 / +2 hexes (a breath line runs straight on past its target; slam, blast, shield and leap radii grow), and each enemy a damaging ability hits burns for 25 / 50 / 75% of the ability power over 60 / 75 / 90 ticks and is slowed 15 / 25 / 35% (attack and move cooldowns) for the same time. |
+| Amphituber | 1 / 2 | BOUNCE: slam, blast and strike repeat 1 / 2 times at 45 / 55% power on the nearest enemy not yet hit (measured from the last centre); slam and blast hit every unhit enemy within their radius of the new centre. |
+| Mandiblard | 1 / 2 / 3 | SWARM: +6% attack, plus 20 / 26 / 32% for every other Mandiblard type on the board; at 3 types the first attack also gets +60% (ambush). |
+| Beetle | 1 / 2 / 3 | SHELL: ignores the first 2 / 3 / 4 hits (attacks, abilities and explosions; burn passes through), then the shell is gone. A swallowed hit gives no mana. |
+| Arachnorb | 1 / 2 / 3 | STOMP: an attack also hits the hexes around its target for 10 / 16 / 24% of the attack; from tier 2 it also pushes the target and those enemies one hex straight back (onto the free neighbour that is farthest from the attacker) and they lose 3 ticks. |
+| Snagret | 1 / 2 | AMBUSH: a hit that leaves an enemy under 7 / 11% of its max hp kills it; the first attack gets +35 / 70%. |
+| Crustacean | 1 / 2 / 3 | PINCH: every hit strips 2 armor (never below 0) from the target, at most 5 / 8 / 10 per target. |
+| Breadbug | 1 / 2 / 3 | HOARD (economy, run layer only): +1 / 2 / 2 gold for each combat won and +1 / 2 / 3 on the interest cap, counted on the units on the board. There is no combat effect. |
+
+The in-combat mechanics add two event kinds (appended to `EventKind`): `EV_EXPLODE` (a dead
+Dweevil blows up) and `EV_PROC` (a mechanic fired; `value` is a `ProcKind`). A viewer may ignore
+them: hp, positions and deaths still arrive through the old events (a push is an `EV_MOVE`).
+
 ### Shop and economy (ab_shop)
 - Copies per unit type by cost: 29 / 22 / 18 / 12 / 10.
 - Shop odds per level, costs 1-5 (percent): L1 100/0/0/0/0, L2 100/0/0/0/0, L3 75/25/0/0/0,
@@ -173,10 +202,11 @@ this is the shipped spread (names and stats are in `ab_data.cpp`):
 - **5 cost (5):** Decorated Cannon Beetle, Withering Blowhog, Segmented Crawbster, Emperor
   Bulblax, Raging Long Legs
 
-Families (11 traits): Grub-dog (the Bulborbs; lifesteal), Bulbear (armor), Dweevil (starting
-mana), Blowhog (ability power), Amphituber (Wollywogs; HP), Mandiblard (Sheargrubs, Shearwig; haste),
-Beetle (armor), Arachnorb (Long Legs, Man-at-Legs, Groink; HP), Snagret (attack), Crustacean
-(Crawmad, Crawbster, Larva, Antenna Beetle; fire resist), Breadbug (Breadbug, plus Shearwig and Fiery Blowhog as a third trait; team-wide starting mana).
+Families (11 traits), each with a mechanic (section 3, "Traits"): Grub-dog (the Bulborbs; devour),
+Bulbear (rage), Dweevil (volatile explosion), Blowhog (breath reach and burn/slow), Amphituber (Wollywogs;
+bounce), Mandiblard (Sheargrubs, Shearwig; swarm), Beetle (shell), Arachnorb (Long Legs, Man-at-Legs, Groink;
+stomp), Snagret (ambush execute), Crustacean (Crawmad, Crawbster, Larva, Antenna Beetle; pinch), Breadbug
+(Breadbug, plus Shearwig and Fiery Blowhog as a third trait; hoard, a run-layer economy bonus).
 Bulbear is its own trait: Dwarf Bulbear, Spotty Bulbear, Emperor Bulblax and Dwarf Orange Bulborb
 carry it. Some units carry a third trait: Dwarf Orange Bulborb (Bulbear), Shearwig and Fiery
 Blowhog (Breadbug), Armored Cannon Beetle Larva and Antenna Beetle (Crustacean).

@@ -31,27 +31,42 @@ enum {
 	T_COUNT,
 };
 
-// name, element (resist traits only), bonus, teamWide, tierCount, thresholds, values
+// name, element (resist traits only), bonus, teamWide, tierCount, thresholds, values,
+// effect, params[tier][4]. Families have a mechanic (effect, params as listed at EffectKind)
+// and no stat bonus; roles have a stat bonus and no effect.
+#define NO_PARAMS { { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } }
 const TraitDef kTraits[T_COUNT] = {
 	// Families
-	{ "Grub-dog", ELEM_NONE, BONUS_LIFESTEAL_PCT, 0, 3, { 2, 4, 6, 0 }, { 8, 15, 25, 0 } },
-	{ "Bulbear", ELEM_NONE, BONUS_ARMOR, 0, 3, { 1, 2, 3, 0 }, { 8, 18, 32, 0 } },
-	{ "Dweevil", ELEM_NONE, BONUS_MANA_START, 0, 3, { 1, 2, 3, 0 }, { 10, 25, 45, 0 } },
-	{ "Blowhog", ELEM_NONE, BONUS_ABILITY_PCT, 0, 3, { 1, 2, 3, 0 }, { 15, 30, 50, 0 } },
-	{ "Amphituber", ELEM_NONE, BONUS_HP_PCT, 0, 2, { 1, 2, 0, 0 }, { 12, 28, 0, 0 } },
-	{ "Mandiblard", ELEM_NONE, BONUS_HASTE_PCT, 0, 3, { 1, 2, 3, 0 }, { 10, 22, 38, 0 } },
-	{ "Beetle", ELEM_NONE, BONUS_ARMOR, 0, 3, { 1, 2, 3, 0 }, { 8, 20, 40, 0 } },
-	{ "Arachnorb", ELEM_NONE, BONUS_HP_PCT, 0, 3, { 1, 2, 3, 0 }, { 8, 20, 35, 0 } },
-	{ "Snagret", ELEM_NONE, BONUS_ATTACK_PCT, 0, 2, { 1, 2, 0, 0 }, { 12, 30, 0, 0 } },
-	{ "Crustacean", ELEM_FIRE, BONUS_RESIST_ELEM, 0, 3, { 1, 2, 3, 0 }, { 15, 30, 45, 0 } },
-	{ "Breadbug", ELEM_NONE, BONUS_MANA_START, 1, 1, { 1, 0, 0, 0 }, { 30, 0, 0, 0 } },
+	{ "Grub-dog", ELEM_NONE, BONUS_NONE, 0, 3, { 2, 4, 6, 0 }, { 0, 0, 0, 0 }, EFFECT_DEVOUR,
+	  { { 12, 6, 5, 0 }, { 18, 9, 8, 0 }, { 26, 13, 10, 0 }, { 0, 0, 0, 0 } } },
+	{ "Bulbear", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_RAGE,
+	  { { 50, 25, 16, 0 }, { 50, 40, 30, 0 }, { 50, 55, 42, 0 }, { 0, 0, 0, 0 } } },
+	{ "Dweevil", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_VOLATILE,
+	  { { 80, 1, 0, 0 }, { 130, 1, 0, 0 }, { 220, 2, 0, 0 }, { 0, 0, 0, 0 } } },
+	{ "Blowhog", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_BREATH,
+	  { { 1, 25, 15, 60 }, { 1, 50, 25, 75 }, { 2, 75, 35, 90 }, { 0, 0, 0, 0 } } },
+	{ "Amphituber", ELEM_NONE, BONUS_NONE, 0, 2, { 1, 2, 0, 0 }, { 0, 0, 0, 0 }, EFFECT_BOUNCE,
+	  { { 1, 45, 0, 0 }, { 2, 55, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } } },
+	{ "Mandiblard", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_SWARM,
+	  { { 20, 0, 6, 0 }, { 26, 0, 6, 0 }, { 32, 60, 6, 0 }, { 0, 0, 0, 0 } } },
+	{ "Beetle", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_SHELL,
+	  { { 2, 0, 0, 0 }, { 3, 0, 0, 0 }, { 4, 0, 0, 0 }, { 0, 0, 0, 0 } } },
+	{ "Arachnorb", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_STOMP,
+	  { { 10, 0, 0, 0 }, { 16, 1, 0, 0 }, { 24, 1, 0, 0 }, { 0, 0, 0, 0 } } },
+	{ "Snagret", ELEM_NONE, BONUS_NONE, 0, 2, { 1, 2, 0, 0 }, { 0, 0, 0, 0 }, EFFECT_AMBUSH,
+	  { { 7, 35, 0, 0 }, { 11, 70, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } } },
+	{ "Crustacean", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_PINCH,
+	  { { 2, 5, 0, 0 }, { 2, 8, 0, 0 }, { 3, 10, 0, 0 }, { 0, 0, 0, 0 } } },
+	{ "Breadbug", ELEM_NONE, BONUS_NONE, 0, 3, { 1, 2, 3, 0 }, { 0, 0, 0, 0 }, EFFECT_HOARD,
+	  { { 1, 1, 0, 0 }, { 2, 2, 0, 0 }, { 2, 3, 0, 0 }, { 0, 0, 0, 0 } } },
 	// Roles
-	{ "Chomper", ELEM_NONE, BONUS_ATTACK_PCT, 0, 3, { 2, 4, 6, 0 }, { 12, 28, 50, 0 } },
-	{ "Bruiser", ELEM_NONE, BONUS_HP_PCT, 0, 3, { 2, 4, 6, 0 }, { 15, 35, 60, 0 } },
-	{ "Spitter", ELEM_NONE, BONUS_HASTE_PCT, 0, 3, { 1, 2, 4, 0 }, { 6, 14, 28, 0 } },
-	{ "Bomber", ELEM_NONE, BONUS_ABILITY_PCT, 0, 3, { 1, 2, 4, 0 }, { 10, 25, 50, 0 } },
-	{ "Guardian", ELEM_NONE, BONUS_ARMOR, 1, 3, { 2, 3, 4, 0 }, { 12, 24, 40, 0 } },
+	{ "Chomper", ELEM_NONE, BONUS_ATTACK_PCT, 0, 3, { 2, 4, 6, 0 }, { 12, 28, 50, 0 }, EFFECT_NONE, NO_PARAMS },
+	{ "Bruiser", ELEM_NONE, BONUS_HP_PCT, 0, 3, { 2, 4, 6, 0 }, { 15, 35, 60, 0 }, EFFECT_NONE, NO_PARAMS },
+	{ "Spitter", ELEM_NONE, BONUS_HASTE_PCT, 0, 3, { 1, 2, 4, 0 }, { 6, 14, 28, 0 }, EFFECT_NONE, NO_PARAMS },
+	{ "Bomber", ELEM_NONE, BONUS_ABILITY_PCT, 0, 3, { 1, 2, 4, 0 }, { 10, 25, 50, 0 }, EFFECT_NONE, NO_PARAMS },
+	{ "Guardian", ELEM_NONE, BONUS_ARMOR, 1, 3, { 2, 3, 4, 0 }, { 12, 24, 40, 0 }, EFFECT_NONE, NO_PARAMS },
 };
+#undef NO_PARAMS
 
 // name, enemyId (EEnemyTypeID, enum name in the comment), cost, range, element,
 // traits, hp[3], attack[3], armor, attackTicks, moveTicks, manaMax, manaStart,
@@ -79,8 +94,8 @@ const UnitType kUnits[] = {
 	  { 490, 840, 1525 }, { 65, 98, 150 },
 	  5, 38, 12, 85, 30, ABIL_STUN, 0, 40, { 130, 195, 285 } }, // EnemyID_ElecBug
 	{ "Breadbug", 38, 2, 1, ELEM_NONE, { T_BREADBUG, T_GUARDIAN, TRAIT_NONE },
-	  { 920, 1580, 2865 }, { 87, 131, 201 },
-	  20, 40, 10, 80, 20, ABIL_SHIELD, 1, 120, { 275, 415, 605 } }, // EnemyID_PanModoki
+	  { 890, 1530, 2780 }, { 84, 126, 193 },
+	  20, 40, 10, 80, 20, ABIL_SHIELD, 1, 120, { 265, 398, 583 } }, // EnemyID_PanModoki
 	{ "Red Bulborb", 2, 2, 1, ELEM_NONE, { T_GRUBDOG, T_CHOMPER, TRAIT_NONE },
 	  { 735, 1265, 2295 }, { 95, 143, 219 },
 	  13, 30, 12, 70, 20, ABIL_STRIKE, 0, 0, { 340, 510, 750 } }, // EnemyID_Chappy
@@ -124,8 +139,8 @@ const UnitType kUnits[] = {
 	  { 1835, 3155, 5725 }, { 141, 211, 323 },
 	  36, 44, 15, 75, 10, ABIL_SHIELD, 0, 120, { 465, 700, 1025 } }, // EnemyID_Kabuto
 	{ "Antenna Beetle", 41, 2, 2, ELEM_ELECTRIC, { T_BEETLE, T_GUARDIAN, T_CRUSTACEAN },
-	  { 855, 1475, 2675 }, { 87, 131, 201 },
-	  26, 40, 12, 90, 30, ABIL_SHIELD, 2, 120, { 225, 335, 495 } }, // EnemyID_Fuefuki
+	  { 810, 1395, 2530 }, { 82, 123, 189 },
+	  26, 40, 12, 90, 30, ABIL_SHIELD, 2, 120, { 210, 315, 462 } }, // EnemyID_Fuefuki
 	{ "Spotty Bulbear", 35, 4, 1, ELEM_NONE, { T_BULBEAR, T_CHOMPER, TRAIT_NONE },
 	  { 1835, 3155, 5725 }, { 144, 215, 330 },
 	  39, 40, 13, 95, 20, ABIL_SLAM, 1, 0, { 375, 565, 825 } }, // EnemyID_KumaChappy

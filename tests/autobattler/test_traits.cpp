@@ -22,17 +22,19 @@ enum {
 	FT_COUNT,
 };
 
+#define NOFX EFFECT_NONE, { { 0, 0, 0, 0 } }
+
 const TraitDef kFixTraits[FT_COUNT] = {
-	{ "hp", ELEM_NONE, BONUS_HP_PCT, 0, 2, { 2, 3, 0, 0 }, { 10, 50, 0, 0 } },
-	{ "atk", ELEM_NONE, BONUS_ATTACK_PCT, 0, 2, { 2, 3, 0, 0 }, { 20, 40, 0, 0 } },
-	{ "armor", ELEM_NONE, BONUS_ARMOR, 0, 2, { 2, 3, 0, 0 }, { 10, 25, 0, 0 } },
-	{ "haste", ELEM_NONE, BONUS_HASTE_PCT, 0, 2, { 2, 3, 0, 0 }, { 25, 90, 0, 0 } },
-	{ "mana", ELEM_NONE, BONUS_MANA_START, 0, 2, { 2, 3, 0, 0 }, { 20, 100, 0, 0 } },
-	{ "abil", ELEM_NONE, BONUS_ABILITY_PCT, 0, 2, { 2, 3, 0, 0 }, { 30, 60, 0, 0 } },
-	{ "resist", ELEM_FIRE, BONUS_RESIST_ELEM, 0, 2, { 2, 3, 0, 0 }, { 30, 70, 0, 0 } },
-	{ "life", ELEM_NONE, BONUS_LIFESTEAL_PCT, 0, 2, { 2, 3, 0, 0 }, { 10, 20, 0, 0 } },
-	{ "teamArmor", ELEM_NONE, BONUS_ARMOR, 1, 2, { 2, 3, 0, 0 }, { 5, 15, 0, 0 } },
-	{ "teamHp", ELEM_NONE, BONUS_HP_PCT, 1, 1, { 2, 0, 0, 0 }, { 20, 0, 0, 0 } },
+	{ "hp", ELEM_NONE, BONUS_HP_PCT, 0, 2, { 2, 3, 0, 0 }, { 10, 50, 0, 0 }, NOFX },
+	{ "atk", ELEM_NONE, BONUS_ATTACK_PCT, 0, 2, { 2, 3, 0, 0 }, { 20, 40, 0, 0 }, NOFX },
+	{ "armor", ELEM_NONE, BONUS_ARMOR, 0, 2, { 2, 3, 0, 0 }, { 10, 25, 0, 0 }, NOFX },
+	{ "haste", ELEM_NONE, BONUS_HASTE_PCT, 0, 2, { 2, 3, 0, 0 }, { 25, 90, 0, 0 }, NOFX },
+	{ "mana", ELEM_NONE, BONUS_MANA_START, 0, 2, { 2, 3, 0, 0 }, { 20, 100, 0, 0 }, NOFX },
+	{ "abil", ELEM_NONE, BONUS_ABILITY_PCT, 0, 2, { 2, 3, 0, 0 }, { 30, 60, 0, 0 }, NOFX },
+	{ "resist", ELEM_FIRE, BONUS_RESIST_ELEM, 0, 2, { 2, 3, 0, 0 }, { 30, 70, 0, 0 }, NOFX },
+	{ "life", ELEM_NONE, BONUS_LIFESTEAL_PCT, 0, 2, { 2, 3, 0, 0 }, { 10, 20, 0, 0 }, NOFX },
+	{ "teamArmor", ELEM_NONE, BONUS_ARMOR, 1, 2, { 2, 3, 0, 0 }, { 5, 15, 0, 0 }, NOFX },
+	{ "teamHp", ELEM_NONE, BONUS_HP_PCT, 1, 1, { 2, 0, 0, 0 }, { 20, 0, 0, 0 }, NOFX },
 };
 
 // Fixture units. Units 0-3 carry the hp trait; the rest are set per test.
@@ -344,7 +346,7 @@ void testEdges()
 	CHECK_EQ(c.fighters[0].attackTicks, 5); // 6 * 75 / 100 = 4 -> floor 5
 
 	// Negative values never divide a negative number and never kill the unit.
-	TraitDef bad[1] = { { "bad", ELEM_NONE, BONUS_HP_PCT, 0, 1, { 1, 0, 0, 0 }, { -150, 0, 0, 0 } } };
+	TraitDef bad[1] = { { "bad", ELEM_NONE, BONUS_HP_PCT, 0, 1, { 1, 0, 0, 0 }, { -150, 0, 0, 0 }, NOFX } };
 	UnitType u = kFixUnits[U_A];
 	u.traits[0] = 0;
 	u.traits[1] = TRAIT_NONE;
@@ -364,7 +366,7 @@ void testEdges()
 	CHECK_EQ(e.fighters[0].hp, 50);
 
 	// Resist caps at 80.
-	TraitDef res[1] = { { "res", ELEM_POISON, BONUS_RESIST_ELEM, 1, 1, { 1, 0, 0, 0 }, { 120, 0, 0, 0 } } };
+	TraitDef res[1] = { { "res", ELEM_POISON, BONUS_RESIST_ELEM, 1, 1, { 1, 0, 0, 0 }, { 120, 0, 0, 0 }, NOFX } };
 	Data rd         = { &u, 1, res, 1 };
 	initCombat(&e, &rd);
 	addFighter(&e, 0, 0, 1);
@@ -373,8 +375,8 @@ void testEdges()
 
 	// BONUS_NONE and an element-less resist change nothing.
 	TraitDef nop[2] = {
-		{ "nop", ELEM_NONE, BONUS_NONE, 1, 1, { 1, 0, 0, 0 }, { 50, 0, 0, 0 } },
-		{ "noel", ELEM_NONE, BONUS_RESIST_ELEM, 1, 1, { 1, 0, 0, 0 }, { 50, 0, 0, 0 } },
+		{ "nop", ELEM_NONE, BONUS_NONE, 1, 1, { 1, 0, 0, 0 }, { 50, 0, 0, 0 }, NOFX },
+		{ "noel", ELEM_NONE, BONUS_RESIST_ELEM, 1, 1, { 1, 0, 0, 0 }, { 50, 0, 0, 0 }, NOFX },
 	};
 	u.traits[1] = 1;
 	Data nd     = { &u, 1, nop, 2 };
@@ -406,6 +408,7 @@ void testDefaultData()
 	long atkSum[MAX_COST + 1] = { 0 };
 	int usedTrait[MAX_TRAITS] = { 0 };
 	bool usedBonus[BONUS_COUNT] = { false };
+	bool usedEffect[EFFECT_COUNT] = { false };
 
 	for (int i = 0; i < d->unitCount; i++) {
 		const UnitType& u = d->units[i];
@@ -500,7 +503,9 @@ void testDefaultData()
 	for (int t = 0; t < d->traitCount; t++) {
 		const TraitDef& tr = d->traits[t];
 		CHECK(tr.name != 0 && tr.name[0] != 0);
-		CHECK(tr.bonus > BONUS_NONE && tr.bonus < BONUS_COUNT);
+		// A role has a stat bonus, a family a mechanic; none has both and none has neither.
+		CHECK(tr.bonus < BONUS_COUNT && tr.effect < EFFECT_COUNT);
+		CHECK((tr.bonus != BONUS_NONE) != (tr.effect != EFFECT_NONE));
 		CHECK(tr.tierCount >= 1 && tr.tierCount <= MAX_TRAIT_TIERS);
 		CHECK(tr.teamWide <= 1);
 		CHECK(tr.element < ELEM_COUNT);
@@ -512,12 +517,26 @@ void testDefaultData()
 		if (tr.bonus < BONUS_COUNT) {
 			usedBonus[tr.bonus] = true;
 		}
+		usedEffect[tr.effect] = true;
 		for (int i = 0; i < tr.tierCount && i < MAX_TRAIT_TIERS; i++) {
 			CHECK(tr.thresholds[i] >= 1);
-			CHECK(tr.values[i] > 0);
+			if (tr.bonus != BONUS_NONE) {
+				CHECK(tr.values[i] > 0);
+			} else {
+				int any = 0;
+				for (int k = 0; k < EFFECT_PARAMS; k++) {
+					any |= tr.params[i][k] != 0;
+					CHECK(tr.params[i][k] >= 0);
+				}
+				CHECK(any);
+			}
 			if (i > 0) {
 				CHECK(tr.thresholds[i] > tr.thresholds[i - 1]);
-				CHECK(tr.values[i] > tr.values[i - 1]);
+				if (tr.bonus != BONUS_NONE) {
+					CHECK(tr.values[i] > tr.values[i - 1]);
+				}
+				// A mechanic never gets weaker with the tier: its first number holds or grows.
+				CHECK(tr.params[i][0] >= tr.params[i - 1][0] || tr.bonus != BONUS_NONE);
 			}
 		}
 		// The top threshold is reachable with the units that carry the trait.
@@ -531,10 +550,12 @@ void testDefaultData()
 		}
 	}
 
-	// Every BonusKind is used by the shipped traits.
-	for (int b = BONUS_NONE + 1; b < BONUS_COUNT; b++) {
-		CHECK(usedBonus[b]);
+	// Every EffectKind is used by the shipped families, and the roles keep five stat bonuses.
+	for (int e = EFFECT_NONE + 1; e < EFFECT_COUNT; e++) {
+		CHECK(usedEffect[e]);
 	}
+	CHECK(usedBonus[BONUS_ATTACK_PCT] && usedBonus[BONUS_HP_PCT] && usedBonus[BONUS_HASTE_PCT]);
+	CHECK(usedBonus[BONUS_ABILITY_PCT] && usedBonus[BONUS_ARMOR]);
 
 	// defaultData is a stable pointer.
 	CHECK(defaultData() == d);
@@ -574,7 +595,140 @@ void testDefaultTraitsApply()
 	CHECK_EQ(traitTier(&d->traits[beetleTrait], counts[beetleTrait]), 2);
 	short before = c.fighters[0].armor;
 	combatApplyTraits(&c);
-	CHECK(c.fighters[0].armor >= before + d->traits[beetleTrait].values[2]);
+	(void)before;
+	CHECK_EQ(c.fighters[0].fx.shellHits, d->traits[beetleTrait].params[2][0]);
+}
+
+int traitByName(const Data* d, const char* name)
+{
+	for (int t = 0; t < d->traitCount; t++) {
+		if (strcmp(d->traits[t].name, name) == 0) {
+			return t;
+		}
+	}
+	return -1;
+}
+
+// Distinct unit types carrying trait t, in table order (at most `max`).
+int typesWithTrait(const Data* d, int t, int* out, int max)
+{
+	int n = 0;
+	for (int i = 0; i < d->unitCount && n < max; i++) {
+		for (int k = 0; k < MAX_UNIT_TRAITS; k++) {
+			if (d->units[i].traits[k] == t) {
+				out[n++] = i;
+			}
+		}
+	}
+	return n;
+}
+
+// Every family copies its tier's params into FamilyFx, only for its own units, and
+// nothing below the first threshold.
+void testEffectsApply()
+{
+	const Data* d = defaultData();
+	for (int t = 0; t < d->traitCount; t++) {
+		const TraitDef& tr = d->traits[t];
+		if (tr.effect == EFFECT_NONE || tr.effect == EFFECT_HOARD) {
+			continue;
+		}
+		int types[MAX_UNIT_TYPES];
+		int n = typesWithTrait(d, t, types, MAX_UNIT_TYPES);
+		for (int count = 1; count <= n; count++) {
+			Combat c;
+			initCombat(&c, d);
+			for (int i = 0; i < count; i++) {
+				addFighter(&c, 0, types[i], 1);
+			}
+			combatApplyTraits(&c);
+			int tier = traitTier(&tr, count);
+			const FamilyFx& fx = c.fighters[0].fx;
+			if (tier == NONE) {
+				continue; // below the first threshold nothing is applied (a unit may carry a second family)
+			}
+			const short* p = tr.params[tier];
+			switch (tr.effect) {
+			case EFFECT_DEVOUR:
+				CHECK_EQ(fx.devourHealPct, p[0]);
+				CHECK_EQ(fx.devourAtkPct, p[1]);
+				CHECK_EQ(fx.devourCap, p[2]);
+				break;
+			case EFFECT_RAGE:
+				CHECK_EQ(fx.rageBelowPct, p[0]);
+				CHECK_EQ(fx.rageHastePct, p[1]);
+				CHECK_EQ(fx.rageResistPct, p[2]);
+				break;
+			case EFFECT_VOLATILE:
+				CHECK_EQ(fx.volatilePct, p[0]);
+				CHECK_EQ(fx.volatileRadius, p[1]);
+				break;
+			case EFFECT_BREATH:
+				CHECK_EQ(fx.castRadius, p[0]);
+				CHECK_EQ(fx.castBurnPct, p[1]);
+				CHECK_EQ(fx.castSlowPct, p[2]);
+				CHECK_EQ(fx.castStatusTicks, p[3]);
+				break;
+			case EFFECT_BOUNCE:
+				CHECK_EQ(fx.bounces, p[0]);
+				CHECK_EQ(fx.bouncePct, p[1]);
+				break;
+			case EFFECT_SWARM:
+				CHECK_EQ(fx.firstHitPct, p[1]);
+				// +p0% attack for every other type of the trait on the board
+				CHECK_EQ(c.fighters[0].attack, d->units[types[0]].attack[0] + d->units[types[0]].attack[0] * (p[2] + p[0] * (count - 1)) / 100);
+				break;
+			case EFFECT_SHELL:
+				CHECK_EQ(fx.shellHits, p[0]);
+				break;
+			case EFFECT_STOMP:
+				CHECK_EQ(fx.stompPct, p[0]);
+				CHECK_EQ(fx.stompPush, p[1]);
+				break;
+			case EFFECT_AMBUSH:
+				CHECK_EQ(fx.executePct, p[0]);
+				CHECK_EQ(fx.firstHitPct, p[1]);
+				break;
+			case EFFECT_PINCH:
+				CHECK_EQ(fx.pinchArmor, p[0]);
+				CHECK_EQ(fx.pinchCap, p[1]);
+				break;
+			default:
+				break;
+			}
+		}
+	}
+}
+
+// Two sides: the mechanic of one never leaks to the other.
+void testEffectsPerSide()
+{
+	const Data* d = defaultData();
+	int beetle    = traitByName(d, "Beetle");
+	int types[MAX_UNIT_TYPES];
+	int n = typesWithTrait(d, beetle, types, MAX_UNIT_TYPES);
+	CHECK(n >= 2);
+	Combat c;
+	initCombat(&c, d);
+	addFighter(&c, 0, types[0], 1);
+	addFighter(&c, 1, types[0], 1);
+	addFighter(&c, 1, types[1], 1);
+	int bystander = -1; // a unit that is not a Beetle
+	for (int u = 0; u < d->unitCount && bystander < 0; u++) {
+		bool has = false;
+		for (int k = 0; k < MAX_UNIT_TRAITS; k++) {
+			has |= d->units[u].traits[k] == beetle;
+		}
+		if (!has) {
+			bystander = u;
+		}
+	}
+	addFighter(&c, 0, bystander, 1);
+	combatApplyTraits(&c);
+	CHECK_EQ(c.fighters[3].fx.shellHits, 0); // only units with the trait get the mechanic
+	CHECK_EQ(c.fighters[0].fx.shellHits, d->traits[beetle].params[0][0]);
+	CHECK_EQ(c.fighters[1].fx.shellHits, d->traits[beetle].params[1][0]);
+	CHECK_EQ(c.fighters[2].fx.shellHits, d->traits[beetle].params[1][0]);
 }
 
 } // namespace
@@ -590,5 +744,7 @@ int main()
 	testEdges();
 	testDefaultData();
 	testDefaultTraitsApply();
+	testEffectsApply();
+	testEffectsPerSide();
 	return ab_test_result();
 }

@@ -1369,6 +1369,729 @@ static void testSurvivorsAndStats()
 	CHECK_EQ(stars, 2);
 }
 
+// ---------------------------------------------------------------------------
+// Family mechanics (Fighter::fx). The traits module fills them from TraitDef; here
+// the fixtures set them by hand so each hook is checked alone.
+
+static int tickOf(int logIndex) { return logIndex >= 0 ? g_log[logIndex].tick : -1; }
+
+static void testDevour()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	int v2 = combatAdd(&c, 1, T_POST, 1, nb[1]);
+	int v3 = combatAdd(&c, 1, T_POST, 1, nb[2]);
+	int v4 = combatAdd(&c, 1, T_POST, 1, nb[3]);
+	c.fighters[v1].hp = 50;
+	c.fighters[v2].hp = 50;
+	c.fighters[v3].hp = 50;
+	c.fighters[a].hp  = 500;
+	c.fighters[a].fx.devourHealPct = 20; // of max hp (1000)
+	c.fighters[a].fx.devourAtkPct  = 10;
+	c.fighters[a].fx.devourCap     = 2;
+
+	stepN(&c, 1); // the first kill
+	CHECK(!c.fighters[v1].alive);
+	CHECK_EQ(c.fighters[a].hp, 700);
+	CHECK_EQ(c.fighters[a].attack, 110);
+	CHECK_EQ(c.fighters[a].fx.devourStacks, 1);
+	int proc = findEv(EV_PROC, a, v1, 0);
+	CHECK(proc >= 0 && g_log[proc].value == PROC_DEVOUR);
+	CHECK(findEv(EV_DIE, v1, ANY, 0) < proc); // the heal follows the death
+
+	stepN(&c, 10); // the second kill, at tick 10, with the new attack
+	CHECK(!c.fighters[v2].alive);
+	CHECK_EQ(c.fighters[a].hp, 900);
+	CHECK_EQ(c.fighters[a].attack, 121);
+	CHECK_EQ(c.fighters[a].fx.devourStacks, 2);
+
+	stepN(&c, 10); // the third kill: the stacks are capped, the heal is not, and overheal is dropped
+	CHECK(!c.fighters[v3].alive);
+	CHECK_EQ(c.fighters[a].hp, 1000);
+	CHECK_EQ(c.fighters[a].attack, 121);
+	CHECK_EQ(c.fighters[a].fx.devourStacks, 2);
+	CHECK_EQ(g_log[findEv(EV_HEAL, a, a, 0)].value, 100);
+
+	stepN(&c, 10); // a hit that does not kill gives nothing
+	CHECK(c.fighters[v4].alive);
+	CHECK_EQ(c.fighters[a].fx.devourStacks, 2);
+
+	// Only the killer eats.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a     = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int b = put(&c, 0, T_FIGHTER, 1, 2, 3);
+	hexNeighbors(hx(3, 3), nb);
+	int v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[v].hp               = 50;
+	c.fighters[b].fx.devourHealPct = 50;
+	c.fighters[b].fx.devourCap     = 3;
+	c.fighters[b].hp               = 100;
+	c.fighters[a].fx.devourHealPct = 50;
+	c.fighters[a].fx.devourCap     = 3;
+	c.fighters[a].hp               = 100;
+	mute(&c, b);
+	stepN(&c, 1);
+	CHECK(!c.fighters[v].alive);
+	CHECK_EQ(c.fighters[a].hp, 600);
+	CHECK_EQ(c.fighters[b].hp, 100);
+
+	// A burn kill has no killer, so nobody eats.
+	fresh(&c);
+	a = put(&c, 0, T_BURN, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[a].fx.devourHealPct = 50;
+	c.fighters[a].fx.devourCap     = 3;
+	c.fighters[a].hp               = 100;
+	c.fighters[v].hp               = 30;
+	stepN(&c, 6);
+	CHECK(!c.fighters[v].alive);
+	CHECK_EQ(c.fighters[a].hp, 100);
+}
+
+static void testRage()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v = combatAdd(&c, 1, T_RANGED, 1, nb[0]); // attack 0, attackTicks 1000
+	c.fighters[v].fx.rageBelowPct  = 50;
+	c.fighters[v].fx.rageHastePct  = 50;
+	c.fighters[v].fx.rageResistPct = 50;
+
+	stepN(&c, 51); // hits at ticks 0, 10, ..., 50: hp 1000 -> 400 (500 is not below half)
+	CHECK_EQ(c.fighters[v].hp, 400);
+	CHECK_EQ(c.fighters[v].fx.raging, 1);
+	CHECK_EQ(c.fighters[v].attackTicks, 500);
+	CHECK_EQ(countEv(EV_PROC, v, ANY), 1);
+	CHECK_EQ(g_log[findEv(EV_PROC, v, ANY, 0)].value, PROC_RAGE);
+	stepN(&c, 10); // the next hit is cut in half
+	CHECK_EQ(c.fighters[v].hp, 350);
+	CHECK_EQ(countEv(EV_PROC, v, ANY), 0); // it only triggers once
+	CHECK(a >= 0);
+
+	// Healing back over the line does not end it.
+	c.fighters[v].hp = 900;
+	stepN(&c, 10);
+	CHECK_EQ(c.fighters[v].fx.raging, 1);
+	CHECK_EQ(c.fighters[v].hp, 850);
+
+	// Burn can trigger it.
+	fresh(&c);
+	a = put(&c, 0, T_BURN, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[v].fx.rageBelowPct = 50;
+	c.fighters[v].fx.rageHastePct = 80;
+	c.fighters[v].hp              = 50050;
+	stepN(&c, 20); // burn 10 a tick
+	CHECK_EQ(c.fighters[v].fx.raging, 1);
+	CHECK_EQ(c.fighters[v].attackTicks, 2000);
+	CHECK(a >= 0);
+}
+
+static void testVolatile()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v = combatAdd(&c, 1, T_FIGHTER, 1, nb[0]);
+	// Neighbours of the victim: one enemy of it (hit), one friend (spared), one far away (spared).
+	int vn[6];
+	hexNeighbors(c.fighters[v].hex, vn);
+	int victimNb = NONE;
+	int friendNb = NONE;
+	for (int k = 0; k < 6; k++) {
+		if (vn[k] == c.fighters[a].hex) {
+			continue;
+		}
+		if (victimNb == NONE) {
+			victimNb = vn[k];
+		} else if (friendNb == NONE) {
+			friendNb = vn[k];
+		}
+	}
+	int near    = combatAdd(&c, 0, T_POST, 1, victimNb);
+	int friend_ = combatAdd(&c, 1, T_POST, 1, friendNb);
+	int far     = put(&c, 0, T_POST, 1, 3, 0);
+	CHECK(hexDistance(c.fighters[v].hex, c.fighters[far].hex) >= 3);
+	c.fighters[v].hp                = 50;
+	c.fighters[v].fx.volatilePct    = 200; // 200% of its attack of 100
+	c.fighters[v].fx.volatileRadius = 1;
+	c.fighters[near].armor          = 100; // armor applies to the blast: 200 -> 100
+	stepN(&c, 1);
+
+	CHECK(!c.fighters[v].alive);
+	int ex = findEv(EV_EXPLODE, v, ANY, 0);
+	CHECK(ex >= 0);
+	if (ex >= 0) {
+		CHECK_EQ(g_log[ex].value, 200);
+		CHECK_EQ(g_log[ex].hexFrom, c.fighters[v].hex);
+		CHECK(findEv(EV_DIE, v, ANY, 0) < ex); // dies, then explodes
+	}
+	CHECK_EQ(c.fighters[near].hp, 100000 - 100);
+	CHECK_EQ(c.fighters[a].hp, 1000 - 200);   // the attacker stands next to it
+	CHECK_EQ(c.fighters[friend_].hp, 100000); // its own side is spared
+	CHECK_EQ(c.fighters[far].hp, 100000);     // out of radius
+	CHECK_EQ(countEv(EV_EXPLODE, ANY, ANY), 1);
+
+	// The explosion element is the unit's own.
+	fresh(&c);
+	g_types[T_FIGHTER].element = ELEM_FIRE;
+	a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v = combatAdd(&c, 1, T_FIGHTER, 1, nb[0]);
+	c.fighters[v].hp                = 50;
+	c.fighters[v].fx.volatilePct    = 100;
+	c.fighters[v].fx.volatileRadius = 1;
+	c.fighters[a].resist[ELEM_FIRE] = 50;
+	stepN(&c, 1);
+	CHECK_EQ(g_log[findEv(EV_EXPLODE, v, ANY, 0)].element, ELEM_FIRE);
+	CHECK_EQ(c.fighters[a].hp, 1000 - 50);
+	g_types[T_FIGHTER].element = ELEM_NONE;
+
+	// A line of volatile fighters of alternating sides: each death sets off the next, but the
+	// nesting stops after MAX_CHAIN explosions, so the fight never loops.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int f[7];
+	for (int i = 0; i < 7; i++) {
+		f[i] = put(&c, i % 2, T_FIGHTER, 1, i, 3);
+		c.fighters[f[i]].hp                = 50;
+		c.fighters[f[i]].fx.volatilePct    = 200;
+		c.fighters[f[i]].fx.volatileRadius = 1;
+	}
+	mute(&c, f[5]); // the survivors would kill each other later in the same tick
+	mute(&c, f[6]);
+	stepN(&c, 1);
+	// f0 kills f1; f1's blast kills f0 and f2; f2's kills f3; f3's kills f4, which is the fourth
+	// nested blast and does not go off, so f5 lives. f0's blast has nobody left to hit.
+	for (int i = 0; i <= 4; i++) {
+		CHECK(!c.fighters[f[i]].alive);
+	}
+	CHECK(c.fighters[f[5]].alive);
+	CHECK(c.fighters[f[6]].alive);
+	CHECK_EQ(countEv(EV_EXPLODE, ANY, ANY), 4);
+	CHECK(findEv(EV_EXPLODE, f[4], ANY, 0) < 0);
+	CHECK_EQ(c.chainDepth, 0);
+
+	// A burn death explodes too.
+	fresh(&c);
+	a = put(&c, 0, T_BURN, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v = combatAdd(&c, 1, T_FIGHTER, 1, nb[0]);
+	c.fighters[v].hp                = 15;
+	c.fighters[v].fx.volatilePct    = 100;
+	c.fighters[v].fx.volatileRadius = 1;
+	stepN(&c, 3);
+	CHECK(!c.fighters[v].alive);
+	CHECK_EQ(countEv(EV_EXPLODE, v, ANY), 1);
+	CHECK(a >= 0);
+}
+
+static void testShell()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[v].fx.shellHits = 3;
+	mute(&c, v); // its own (empty) attacks would give it mana
+
+	stepN(&c, 21); // hits at ticks 0, 10 and 20: all eaten
+	CHECK_EQ(c.fighters[v].hp, 100000);
+	CHECK_EQ(c.fighters[v].fx.shellHits, 0);
+	CHECK_EQ(c.fighters[v].damageTaken, 0);
+	CHECK_EQ(countEv(EV_PROC, a, v), 3);
+	CHECK_EQ(g_log[findEv(EV_PROC, a, v, 0)].value, PROC_SHELL);
+	CHECK_EQ(countEv(EV_DAMAGE, a, v), 0);
+	CHECK_EQ(countEv(EV_ATTACK, a, v), 3);
+	CHECK_EQ(c.fighters[v].mana, 0); // a swallowed hit gives the target no mana
+
+	stepN(&c, 10); // the fourth hit lands
+	CHECK_EQ(c.fighters[v].hp, 100000 - 100);
+	CHECK_EQ(countEv(EV_PROC, a, v), 0);
+
+	// An ability hit eats one too, and every unit in the slam has its own shell.
+	fresh(&c);
+	a = put(&c, 0, T_SLAM, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	int e1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	int e2 = combatAdd(&c, 1, T_POST, 1, nb[1]);
+	c.fighters[e1].fx.shellHits = 1;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[e1].hp, 100000);
+	CHECK_EQ(c.fighters[e1].fx.shellHits, 0);
+	CHECK_EQ(c.fighters[e2].hp, 100000 - 250);
+
+	// Burn passes through a shell without using it.
+	fresh(&c);
+	a = put(&c, 0, T_BURN, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[v].fx.shellHits = 2;
+	stepN(&c, 6);
+	CHECK(c.fighters[v].hp < 100000);
+	CHECK_EQ(c.fighters[v].fx.shellHits, 2);
+}
+
+static void testAmbush()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	int v2 = combatAdd(&c, 1, T_POST, 1, nb[1]);
+	c.fighters[a].fx.executePct = 20;
+	c.fighters[v1].hp = 20150; // after one hit 20050: not under 20%
+	c.fighters[v2].hp = 25000;
+	stepN(&c, 1);
+	CHECK(c.fighters[v1].alive);
+	CHECK_EQ(c.fighters[v1].hp, 20050);
+	stepN(&c, 10); // 19950 is under 20% of 100000: executed
+	CHECK(!c.fighters[v1].alive);
+	int ex = findEv(EV_PROC, a, v1, 0);
+	CHECK(ex >= 0 && g_log[ex].value == PROC_EXECUTE);
+	CHECK(findEv(EV_DIE, v1, ANY, 0) > ex);
+	CHECK(c.fighters[v2].alive); // another enemy above the line is untouched
+	CHECK_EQ(c.fighters[a].damageDealt, 100 + 100 + 19950);
+
+	// Executes work on ability hits, and a shield in the way keeps the hp above the line.
+	fresh(&c);
+	a = put(&c, 0, T_STRIKE, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[a].fx.executePct = 50;
+	c.fighters[v1].hp           = 50200;
+	stepN(&c, 1);
+	CHECK(!c.fighters[v1].alive);
+
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[a].fx.executePct = 50;
+	c.fighters[v1].hp           = 50200;
+	c.fighters[v1].shield       = 500;
+	c.fighters[v1].shieldTicks  = 100;
+	stepN(&c, 1);
+	CHECK(c.fighters[v1].alive);
+	CHECK_EQ(c.fighters[v1].hp, 50200);
+
+	// The first attack gets its bonus once.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[a].fx.firstHitPct = 50;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[v1].hp, 100000 - 150);
+	CHECK_EQ(c.fighters[a].fx.firstHitPct, 0);
+	int amb = findEv(EV_PROC, a, v1, 0);
+	CHECK(amb >= 0 && g_log[amb].value == PROC_AMBUSH);
+	CHECK_EQ(tickOf(amb), 0);
+	stepN(&c, 10);
+	CHECK_EQ(c.fighters[v1].hp, 100000 - 150 - 100);
+	CHECK_EQ(countEv(EV_PROC, a, ANY), 0);
+}
+
+static void testPinch()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[v].armor         = 20;
+	c.fighters[a].fx.pinchArmor = 3;
+	c.fighters[a].fx.pinchCap   = 10;
+
+	stepN(&c, 1);
+	CHECK_EQ(g_log[findEv(EV_DAMAGE, a, v, 0)].value, 100 * 100 / 120); // the strip comes after the hit
+	CHECK_EQ(c.fighters[v].armor, 17);
+	stepN(&c, 10);
+	CHECK_EQ(g_log[findEv(EV_DAMAGE, a, v, 0)].value, 100 * 100 / 117);
+	CHECK_EQ(c.fighters[v].armor, 14);
+	stepN(&c, 10);
+	CHECK_EQ(c.fighters[v].armor, 11);
+	stepN(&c, 10); // the cap: only 1 more can go
+	CHECK_EQ(c.fighters[v].armor, 10);
+	CHECK_EQ(c.fighters[v].fx.armorStripped, 10);
+	stepN(&c, 30);
+	CHECK_EQ(c.fighters[v].armor, 10); // and it stays there
+	CHECK_EQ(countEv(EV_PROC, a, v), 0);
+
+	// Armor never goes below zero.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[v].armor         = 2;
+	c.fighters[a].fx.pinchArmor = 3;
+	c.fighters[a].fx.pinchCap   = 10;
+	stepN(&c, 21);
+	CHECK_EQ(c.fighters[v].armor, 0);
+	CHECK_EQ(c.fighters[v].fx.armorStripped, 2);
+
+	// Each target has its own cap, and abilities pinch too.
+	fresh(&c);
+	a = put(&c, 0, T_SLAM, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	int e1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	int e2 = combatAdd(&c, 1, T_POST, 1, nb[1]);
+	c.fighters[e1].armor        = 10;
+	c.fighters[e2].armor        = 10;
+	c.fighters[a].fx.pinchArmor = 4;
+	c.fighters[a].fx.pinchCap   = 6;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[e1].armor, 6);
+	CHECK_EQ(c.fighters[e2].armor, 6);
+}
+
+static void testStomp()
+{
+	Combat c;
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	int a    = put(&c, 0, T_FIGHTER, 1, 3, 2);
+	int t    = put(&c, 1, T_POST, 1, 3, 3);
+	int v    = put(&c, 1, T_POST, 1, 4, 3);    // next to the target, not to the attacker
+	int ally = put(&c, 0, T_POST, 1, 2, 3);    // next to both
+	int far  = put(&c, 1, T_POST, 1, 5, 5);
+	CHECK_EQ(hexDistance(hx(3, 2), hx(3, 3)), 1);
+	CHECK_EQ(hexDistance(hx(3, 3), hx(4, 3)), 1);
+	CHECK(hexDistance(hx(3, 2), hx(4, 3)) > 1);
+	c.fighters[a].fx.stompPct  = 50;
+	c.fighters[a].fx.stompPush = 1;
+	int tHex = c.fighters[t].hex;
+	int vHex = c.fighters[v].hex;
+	stepN(&c, 1);
+
+	CHECK_EQ(c.fighters[t].hp, 100000 - 100);
+	CHECK_EQ(c.fighters[v].hp, 100000 - 50);
+	CHECK_EQ(c.fighters[ally].hp, 100000);
+	CHECK_EQ(c.fighters[far].hp, 100000);
+	int st = findEv(EV_PROC, a, t, 0);
+	CHECK(st >= 0 && g_log[st].value == PROC_STOMP);
+	// Pushed one hex directly away from the attacker, each onto a free hex.
+	CHECK(c.fighters[t].hex != tHex);
+	CHECK_EQ(hexDistance(c.fighters[t].hex, tHex), 1);
+	CHECK_EQ(hexDistance(c.fighters[a].hex, c.fighters[t].hex), 2);
+	CHECK(c.fighters[v].hex != vHex);
+	CHECK_EQ(hexDistance(c.fighters[a].hex, c.fighters[v].hex), hexDistance(c.fighters[a].hex, vHex) + 1);
+	CHECK(c.fighters[ally].hex == hx(2, 3));
+	CHECK(c.fighters[t].moveCd > 0);
+	int mv = findEv(EV_MOVE, t, ANY, 0);
+	CHECK(mv >= 0 && g_log[mv].hexFrom == tHex && g_log[mv].hexTo == c.fighters[t].hex);
+	CHECK(countEv(EV_MOVE, v, ANY) == 1);
+	for (int i = 0; i < c.fighterCount; i++) {
+		for (int j = i + 1; j < c.fighterCount; j++) {
+			CHECK(c.fighters[i].hex != c.fighters[j].hex);
+		}
+	}
+
+	// No push when pushing is off: the splash alone.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 2);
+	t = put(&c, 1, T_POST, 1, 3, 3);
+	v = put(&c, 1, T_POST, 1, 4, 3);
+	c.fighters[a].fx.stompPct = 50;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[v].hp, 100000 - 50);
+	CHECK_EQ(c.fighters[t].hex, hx(3, 3));
+	CHECK_EQ(c.fighters[v].hex, hx(4, 3));
+	CHECK_EQ(countEv(EV_MOVE, ANY, ANY), 0);
+
+	// No free hex farther away: the target stays (the edge of the board and a neighbour box it in).
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 6);
+	t = put(&c, 1, T_POST, 1, 3, 7);
+	put(&c, 1, T_POST, 1, 4, 7); // fills the only hex along the edge that is farther away
+	c.fighters[a].fx.stompPct  = 50;
+	c.fighters[a].fx.stompPush = 1;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[t].hp, 100000 - 100);
+	CHECK_EQ(c.fighters[t].hex, hx(3, 7));
+	CHECK_EQ(c.fighters[t].moveCd, 0);
+
+	// A kill still splashes (the struck hex is remembered) and a dead target is not pushed.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 2);
+	t = put(&c, 1, T_POST, 1, 3, 3);
+	v = put(&c, 1, T_POST, 1, 4, 3);
+	c.fighters[t].hp           = 10;
+	c.fighters[a].fx.stompPct  = 50;
+	c.fighters[a].fx.stompPush = 1;
+	stepN(&c, 1);
+	CHECK(!c.fighters[t].alive);
+	CHECK_EQ(c.fighters[v].hp, 100000 - 50);
+	CHECK_EQ(countEv(EV_MOVE, t, ANY), 0);
+}
+
+static void testBreathStatus()
+{
+	Combat c;
+	fresh(&c);
+	// From (0,0) toward (2,0) the breath of radius 3 runs (1,0), (2,0), (3,0); the bonus carries
+	// it straight on, two hexes past the target to (4,0).
+	int a  = put(&c, 0, T_BREATH, 1, 0, 0);
+	int e1 = put(&c, 1, T_POST, 1, 2, 0);
+	int e2 = put(&c, 1, T_POST, 1, 4, 0); // only the bonus radius reaches it
+	int e3 = put(&c, 1, T_POST, 1, 5, 0); // past the end
+	int e4 = put(&c, 1, T_POST, 1, 6, 0);
+	int al = put(&c, 0, T_POST, 1, 1, 0);
+	c.fighters[a].fx.castRadius      = 2;
+	c.fighters[a].fx.castBurnPct     = 40;
+	c.fighters[a].fx.castSlowPct     = 50;
+	c.fighters[a].fx.castStatusTicks = 20;
+	stepN(&c, 1);
+	CHECK_EQ(countEv(EV_DAMAGE, a, e1), 1);
+	CHECK_EQ(countEv(EV_DAMAGE, a, e2), 1);
+	CHECK_EQ(countEv(EV_DAMAGE, a, e3), 0);
+	CHECK_EQ(countEv(EV_DAMAGE, a, e4), 0);
+	CHECK_EQ(countEv(EV_DAMAGE, a, al), 0);
+	CHECK_EQ(g_log[findEv(EV_CAST, a, e1, 0)].hexTo, hx(4, 0));
+	const int hit[2] = { e1, e2 };
+	for (int k = 0; k < 2; k++) {
+		const Fighter& e = c.fighters[hit[k]];
+		// they act after the caster in the same tick, so one tick of each is already gone
+		CHECK_EQ(e.burnTicks, 19);
+		CHECK_EQ(e.burnPerTick, 250 * 40 / 100 / 20); // 5
+		CHECK_EQ(e.fx.slowTicks, 19);
+		CHECK_EQ(e.fx.slowPct, 50);
+	}
+	CHECK_EQ(c.fighters[e3].burnTicks, 0);
+	CHECK_EQ(c.fighters[al].fx.slowTicks, 0);
+	CHECK_EQ(countEv(EV_PROC, a, ANY), 4); // a burn and a slow for each of the two
+	stepN(&c, 20);
+	CHECK_EQ(c.fighters[e1].hp, 100000 - 250 - 5 * 20);
+	CHECK_EQ(c.fighters[e1].fx.slowPct, 0); // it wears off
+
+	// A slowed fighter attacks and walks slower.
+	fresh(&c);
+	setAttack(T_FIGHTER, 100);
+	a = put(&c, 0, T_FIGHTER, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int v = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	c.fighters[a].fx.slowTicks = 100;
+	c.fighters[a].fx.slowPct   = 100;
+	stepN(&c, 30);
+	CHECK(v >= 0);
+	CHECK_EQ(countEv(EV_ATTACK, a, ANY), 2); // ticks 0 and 20, not 0, 10 and 20
+	CHECK_EQ(tickOf(findEv(EV_ATTACK, a, ANY, 1)), 20);
+
+	fresh(&c);
+	a = put(&c, 0, T_FIGHTER, 1, 0, 0);
+	put(&c, 1, T_POST, 1, 5, 0);
+	c.fighters[a].fx.slowTicks = 100;
+	c.fighters[a].fx.slowPct   = 100;
+	stepN(&c, 1);
+	CHECK_EQ(g_log[findEv(EV_MOVE, a, ANY, 0)].value, 10); // 5 ticks per hex, doubled
+	CHECK_EQ(c.fighters[a].moveCd, 10);
+}
+
+static void testBounce()
+{
+	Combat c;
+	fresh(&c);
+	int a = put(&c, 0, T_SLAM, 1, 3, 3);
+	int nb[6];
+	hexNeighbors(hx(3, 3), nb);
+	int e1 = combatAdd(&c, 1, T_POST, 1, nb[0]); // the slam itself
+	int f1 = put(&c, 1, T_POST, 1, 3, 5);        // first bounce
+	int g1 = put(&c, 1, T_POST, 1, 4, 5);        // next to f1: caught by the same bounce
+	int f2 = put(&c, 1, T_POST, 1, 3, 7);        // second bounce
+	int f3 = put(&c, 1, T_POST, 1, 0, 7);        // never reached with two bounces
+	CHECK_EQ(hexDistance(hx(3, 5), hx(4, 5)), 1);
+	CHECK_EQ(hexDistance(hx(3, 5), hx(3, 7)), 2);
+	c.fighters[a].fx.bounces   = 2;
+	c.fighters[a].fx.bouncePct = 60;
+	stepN(&c, 1);
+
+	CHECK_EQ(c.fighters[e1].hp, 100000 - 250);
+	CHECK_EQ(c.fighters[f1].hp, 100000 - 150);
+	CHECK_EQ(c.fighters[g1].hp, 100000 - 150);
+	CHECK_EQ(c.fighters[f2].hp, 100000 - 150);
+	CHECK_EQ(c.fighters[f3].hp, 100000);
+	CHECK_EQ(countEv(EV_PROC, a, ANY), 2);
+	int b1 = findEv(EV_PROC, a, f1, 0);
+	int b2 = findEv(EV_PROC, a, f2, 0);
+	CHECK(b1 >= 0 && b2 > b1);
+	if (b1 >= 0 && b2 >= 0) {
+		CHECK_EQ(g_log[b1].value, PROC_BOUNCE);
+		CHECK_EQ(g_log[b1].hexFrom, hx(3, 3));
+		CHECK_EQ(g_log[b1].hexTo, hx(3, 5));
+		CHECK_EQ(g_log[b2].hexFrom, hx(3, 5));
+		CHECK_EQ(g_log[b2].hexTo, hx(3, 7));
+	}
+	CHECK_EQ(countEv(EV_CAST, a, ANY), 1); // one cast, bounces are procs
+
+	// Each bounce reaches one more place.
+	for (int bounces = 0; bounces <= 3; bounces++) {
+		fresh(&c);
+		a  = put(&c, 0, T_SLAM, 1, 3, 3);
+		hexNeighbors(hx(3, 3), nb);
+		e1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+		f1 = put(&c, 1, T_POST, 1, 3, 5);
+		g1 = put(&c, 1, T_POST, 1, 4, 5);
+		f2 = put(&c, 1, T_POST, 1, 3, 7);
+		f3 = put(&c, 1, T_POST, 1, 0, 7);
+		c.fighters[a].fx.bounces   = (short)bounces;
+		c.fighters[a].fx.bouncePct = 60;
+		stepN(&c, 1);
+		CHECK_EQ(countEv(EV_PROC, a, ANY), bounces);
+		CHECK_EQ(c.fighters[f1].hp < 100000, bounces >= 1);
+		CHECK_EQ(c.fighters[f2].hp < 100000, bounces >= 2);
+		CHECK_EQ(c.fighters[f3].hp < 100000, bounces >= 3);
+	}
+
+	// Strike bounces to single targets; nothing left ends it.
+	fresh(&c);
+	a  = put(&c, 0, T_STRIKE, 1, 3, 3);
+	hexNeighbors(hx(3, 3), nb);
+	e1 = combatAdd(&c, 1, T_POST, 1, nb[0]);
+	f1 = put(&c, 1, T_POST, 1, 3, 5);
+	g1 = put(&c, 1, T_POST, 1, 4, 5); // next to f1, but a strike hits one unit only
+	c.fighters[a].fx.bounces   = 5;
+	c.fighters[a].fx.bouncePct = 50;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[e1].hp, 100000 - 250);
+	CHECK_EQ(c.fighters[f1].hp, 100000 - 125);
+	CHECK_EQ(c.fighters[g1].hp, 100000 - 125);
+	CHECK_EQ(countEv(EV_PROC, a, ANY), 2); // two enemies left, five bounces allowed
+
+	// A blast bounces as a blast.
+	fresh(&c);
+	a  = put(&c, 0, T_BLAST, 1, 0, 0);
+	e1 = put(&c, 1, T_POST, 1, 2, 0);
+	f1 = put(&c, 1, T_POST, 1, 5, 0);
+	f2 = put(&c, 1, T_POST, 1, 6, 0); // next to f1
+	c.fighters[a].fx.bounces   = 1;
+	c.fighters[a].fx.bouncePct = 100;
+	stepN(&c, 1);
+	CHECK_EQ(c.fighters[e1].hp, 100000 - 250);
+	CHECK_EQ(c.fighters[f1].hp, 100000 - 250);
+	CHECK_EQ(c.fighters[f2].hp, 100000 - 250);
+}
+
+// Everything on at once: the same seed replays byte for byte, events included, the
+// invariants hold every tick, and the fight ends.
+static void buildFx(Combat* c, unsigned int seed)
+{
+	combatInit(c, &g_data, seed);
+	static const int kTypes[12] = { T_FIGHTER, T_FIGHTER, T_SLAM, T_BREATH, T_BLAST, T_STRIKE,
+	                                T_FIGHTER, T_FIGHTER, T_SLAM, T_STUN,   T_BURN,  T_LEAP };
+	for (int i = 0; i < 12; i++) {
+		int side = i < 6 ? 0 : 1;
+		int col  = i % 6;
+		int row  = side == 0 ? 3 - (col % 2) : 4 + (col % 2);
+		int idx  = put(c, side, kTypes[i], 1 + (int)((seed + (unsigned int)i) % 2), col, row);
+		if (idx < 0) {
+			continue;
+		}
+		Fighter* f     = &c->fighters[idx];
+		f->attack      = f->attack > 0 ? f->attack : 70;
+		f->attackTicks = 12;
+		f->hp = f->maxHp = 700;
+		switch ((i + (int)seed) % 6) {
+		case 0:
+			f->fx.devourHealPct = 20;
+			f->fx.devourAtkPct  = 10;
+			f->fx.devourCap     = 4;
+			break;
+		case 1:
+			f->fx.rageBelowPct   = 50;
+			f->fx.rageHastePct   = 40;
+			f->fx.rageResistPct  = 30;
+			f->fx.volatilePct    = 150;
+			f->fx.volatileRadius = 2;
+			break;
+		case 2:
+			f->fx.castRadius      = 1;
+			f->fx.castBurnPct     = 50;
+			f->fx.castSlowPct     = 30;
+			f->fx.castStatusTicks = 30;
+			f->fx.bounces         = 2;
+			f->fx.bouncePct       = 60;
+			break;
+		case 3:
+			f->fx.shellHits = 2;
+			f->fx.stompPct  = 40;
+			f->fx.stompPush = 1;
+			break;
+		case 4:
+			f->fx.executePct  = 15;
+			f->fx.firstHitPct = 60;
+			f->fx.pinchArmor  = 3;
+			f->fx.pinchCap    = 12;
+			break;
+		default:
+			f->fx.volatilePct    = 100;
+			f->fx.volatileRadius = 1;
+			f->fx.stompPct       = 30;
+			f->fx.stompPush      = 1;
+			break;
+		}
+	}
+}
+
+static void testFamilyDeterminism()
+{
+	initTypes();
+	int ended = 0;
+	for (unsigned int seed = 1; seed <= 12; seed++) {
+		Combat a, b;
+		buildFx(&a, seed);
+		buildFx(&b, seed);
+		CHECK(memcmp(&a, &b, sizeof(a)) == 0);
+		CHECK(a.fighterCount >= 10);
+		int ticks = 0;
+		while (a.winner == NONE && b.winner == NONE && ticks <= COMBAT_TICK_LIMIT + 5) {
+			combatStep(&a);
+			combatStep(&b);
+			ticks++;
+			CHECK_EQ(a.eventCount, b.eventCount);
+			CHECK(memcmp(a.events, b.events, sizeof(Event) * a.eventCount) == 0);
+			CHECK(memcmp(a.fighters, b.fighters, sizeof(Fighter) * a.fighterCount) == 0);
+			checkInvariants(&a);
+			CHECK_EQ(a.chainDepth, 0);
+			CHECK(a.eventCount <= MAX_EVENTS);
+		}
+		CHECK_EQ(a.winner, b.winner);
+		CHECK(a.winner != NONE);
+		ended += a.winner != NONE;
+		CHECK(memcmp(&a, &b, sizeof(a)) == 0);
+	}
+	CHECK_EQ(ended, 12);
+}
+
 // The engine glue reads these structs field by field, and the determinism check
 // compares them byte for byte. Sizes that hold on the host must hold on the GameCube
 // (4-byte int, 2-byte short), so no compiler may add or drop padding here. Structs
@@ -1378,7 +2101,9 @@ static void testLayout()
 	CHECK_EQ(sizeof(Rng), 4);
 	CHECK_EQ(sizeof(UnitInst), 2);
 	CHECK_EQ(sizeof(Event), 12);
-	CHECK_EQ(sizeof(Fighter), 72);
+	CHECK_EQ(sizeof(Fighter), 124);
+	CHECK_EQ(sizeof(FamilyFx), 52);
+	CHECK_EQ(offsetof(Fighter, fx) % 2, 0);
 	CHECK_EQ(sizeof(Pool), MAX_UNIT_TYPES);
 	CHECK_EQ(sizeof(Player), 104);
 	CHECK_EQ(offsetof(Fighter, hp) % 4, 0);
@@ -1428,5 +2153,15 @@ int main()
 	testEventsPerTick();
 	testDeterminism();
 	testSurvivorsAndStats();
+	testDevour();
+	testRage();
+	testVolatile();
+	testShell();
+	testAmbush();
+	testPinch();
+	testStomp();
+	testBreathStatus();
+	testBounce();
+	testFamilyDeterminism();
 	return ab_test_result();
 }

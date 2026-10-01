@@ -264,6 +264,45 @@ int econSum(const Run* r, int econ)
 	return sum;
 }
 
+// Breadbug hoard: the active tier of the first EFFECT_HOARD trait for the units on the player's
+// board (distinct types, as in combat). Returns the tier's params, or null when none is active.
+const short* hoardParams(const Run* r)
+{
+	const Data* data = r->data;
+	for (int t = 0; t < data->traitCount && t < MAX_TRAITS; t++) {
+		if (data->traits[t].effect != EFFECT_HOARD) {
+			continue;
+		}
+		unsigned char seen[MAX_UNIT_TYPES];
+		for (int k = 0; k < MAX_UNIT_TYPES; k++) {
+			seen[k] = 0;
+		}
+		int count = 0;
+		for (int h = 0; h < SIDE_HEXES; h++) {
+			int type = r->player.board[h].type;
+			if (type >= 0 && type < data->unitCount && type < MAX_UNIT_TYPES && !seen[type] && hasTrait(data->units[type], t)) {
+				seen[type] = 1;
+				count++;
+			}
+		}
+		int tier = traitTier(&data->traits[t], count);
+		return tier == NONE ? 0 : data->traits[t].params[tier];
+	}
+	return 0;
+}
+
+int hoardGold(const Run* r)
+{
+	const short* p = hoardParams(r);
+	return p ? p[0] : 0;
+}
+
+int hoardInterestCap(const Run* r)
+{
+	const short* p = hoardParams(r);
+	return p ? p[1] : 0;
+}
+
 int interestNow(const Run* r)
 {
 	int interest = r->player.gold > 0 ? r->player.gold / 10 : 0;
@@ -612,7 +651,7 @@ void payOut(Run* r, int win)
 	int interest        = interestNow(r);
 	int income          = actTuning(r)->income + interest;
 	if (win) {
-		income += tu->winGold + econSum(r, ECON_GOLD_PER_WIN);
+		income += tu->winGold + econSum(r, ECON_GOLD_PER_WIN) + hoardGold(r);
 	}
 	r->player.gold += income;
 	r->lastIncome   = income;
@@ -1083,7 +1122,7 @@ int runHasRelic(const Run* r, int relic)
 	return 0;
 }
 
-int runInterestCap(const Run* r) { return INTEREST_CAP_BASE + econSum(r, ECON_INTEREST_CAP); }
+int runInterestCap(const Run* r) { return INTEREST_CAP_BASE + econSum(r, ECON_INTEREST_CAP) + hoardInterestCap(r); }
 
 int runRerollCost(const Run* r)
 {
@@ -1095,7 +1134,7 @@ int runIncomeNow(const Run* r, int win)
 {
 	int income = actTuning(r)->income + interestNow(r);
 	if (win) {
-		income += r->rdata->tuning->winGold + econSum(r, ECON_GOLD_PER_WIN);
+		income += r->rdata->tuning->winGold + econSum(r, ECON_GOLD_PER_WIN) + hoardGold(r);
 	}
 	return income;
 }

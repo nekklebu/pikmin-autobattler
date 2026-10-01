@@ -102,9 +102,9 @@ const f32 kBoardDepthInHex  = 12.5f; // 8 rows of pointy hexes are 12.5 radii de
 const f32 kStarScale        = 0.15f; // a puppet grows by this much per star above the first
 const f32 kModelFill        = 0.85f; // footprint radius as a share of the hex radius: 0.85 x 40 = 34, so about 68 across, the hex width (69)
 const f32 kSkelPad          = 1.25f; // the mesh reaches past the outermost joint by about this factor
-const f32 kMaxHeightInHex   = 2.5f;  // a puppet stands at most this many hex radii tall (long-legged bosses)
+const f32 kMaxHeightInHex   = 4.0f;  // a puppet stands at most this many hex radii tall (long-legged bosses)
 const f32 kModelScaleMin    = 0.03f;
-const f32 kModelScaleMax    = 1.5f; // small enemies are scaled up to fill the hex, but not beyond this
+const f32 kModelScaleMax    = 2.0f; // small enemies are scaled up to fill the hex, but not beyond this
 const f32 kHitWobble        = 0.12f; // squash-and-stretch amplitude on a hit, relative to the puppet's own scale
 const f32 kGroundSearch     = 200.0f; // ground heights further than this from the board centre are ignored
 const f32 kCamDistPerHex    = 26.0f;  // camera distance in hex radii
@@ -391,19 +391,41 @@ void puppetize(::Game::EnemyBase* e)
 // docs/autobattler/arena_notes.md, "Puppet scale", has the code references.
 // ---------------------------------------------------------------------------
 
-// Hand tuning on top of the measured size, per enemy id, in percent (100: as measured). Tune from
-// a screenshot: a unit that looks too big gets a smaller number. Ends with NONE.
+// Size classes. A puppet's footprint is a share of its hex, set by the unit's cost (cheap units a
+// bit under a hex, expensive ones bigger), and the bosses and giants get explicit numbers. The
+// percent multiplies the base fit (kModelFill of the hex radius). Tune from a screenshot: a unit that
+// looks too big gets a smaller number. Ends with NONE.
 struct SizeTune {
 	short enemyId;
 	short percent;
 };
-const SizeTune kSizeTune[] = { { NONE, 100 } };
+const SizeTune kSizeTune[] = {
+	{ ::Game::EnemyTypeID::EnemyID_KingChappy, 200 },    // Emperor Bulblax
+	{ ::Game::EnemyTypeID::EnemyID_Damagumo, 220 },      // Beady Long Legs
+	{ ::Game::EnemyTypeID::EnemyID_BigFoot, 220 },       // Raging Long Legs
+	{ ::Game::EnemyTypeID::EnemyID_Houdai, 190 },        // Man-at-Legs
+	{ ::Game::EnemyTypeID::EnemyID_SnakeWhole, 180 },    // Pileated Snagret
+	{ ::Game::EnemyTypeID::EnemyID_DangoMushi, 180 },    // Segmented Crawbster
+	{ ::Game::EnemyTypeID::EnemyID_SnakeCrow, 150 },     // Burrowing Snagret
+	{ ::Game::EnemyTypeID::EnemyID_Hanachirashi, 150 },  // Withering Blowhog
+	{ NONE, 100 }
+};
+
+// Footprint percent by cost 1..5 for units without an explicit entry.
+const short kCostTune[6] = { 100, 80, 95, 110, 130, 150 };
 
 f32 sizeTune(int enemyId)
 {
 	for (int i = 0; kSizeTune[i].enemyId != NONE; i++) {
 		if (kSizeTune[i].enemyId == enemyId) {
 			return (f32)kSizeTune[i].percent * 0.01f;
+		}
+	}
+	const Data* data = defaultData();
+	for (int i = 0; i < data->unitCount; i++) {
+		if (data->units[i].enemyId == enemyId) {
+			int cost = data->units[i].cost;
+			return (f32)kCostTune[(cost >= 1 && cost <= 5) ? cost : 0 + 3] * 0.01f;
 		}
 	}
 	return 1.0f;

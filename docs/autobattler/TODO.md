@@ -108,3 +108,28 @@ Owner instructions for building and tuning are in `OWNER_GUIDE.md`.
 - A cloud session can't compile for the GameCube. Type-check arena changes against the real headers with
   host g++ (the exact flags are in `arena_notes.md`), and never trust a screenshot comparison across builds
   for something that changed a little: log the number that is drawn (`AB SCALE`, `AB PUPPET`).
+
+## Which model or agent for which task (what worked in the cloud session)
+
+| Task | Use | Why, from this session |
+| --- | --- | --- |
+| Pure merging or reformatting of notes into a doc | Haiku | The map writer did it for about 105k tokens with no fixes |
+| Read-only research of the decomp ("how does X work", file and line citations) | Sonnet, `Explore` or general-purpose | The four map researchers and the audio/effects research were accurate, with uncertain points marked |
+| A well-specified module in the rules core, with tests and a sim to check it (combat, shop, traits, data, run layer, rebalancing numbers) | Sonnet, one agent per file owner | Every core module passed first time; rebalancing cost about 100k tokens when the leads were given |
+| Engine glue that cannot be tested here and where a mistake costs the owner a PC round trip (arena hooks, drawing, sound, particle effects, anything touching the decomp) | **Opus** | The arena build and review, the scaling root cause and the audio/effects work all landed on Opus |
+| A bug that has survived two guesses | **Opus**, given the full evidence | Sonnet-level reading of screenshots misdiagnosed the scaling bug several times; Opus traced the real cause (the arena overwrote the matrix every frame) in one pass |
+| Small tuning and one-line fixes | Do it yourself in the main session | Spawning an agent costs a cold start; `tune.py` and `abTuning.h` make most visual changes a value edit |
+| Verifying an agent's result | Always the main session, independently | Re-run `make -C tests/autobattler test`, `sim 2000 1 3`, `sim fight 1 | diff` yourself. Two agents reported results that needed a re-check, and one shipped a balance config it had never measured |
+
+Rules that held up:
+
+- Give each agent a brief that names the files it owns and the interfaces that are frozen; run agents in
+  parallel only when their files are disjoint. Commit each agent's files only when it reports back,
+  never mid-run.
+- Always require a final re-measure of the exact state that is committed (sim bands, tests), and the
+  agent's own list of risks, most likely first.
+- For blind work give the agent the exact type-check recipe from `arena_notes.md` and ask for logs that
+  say *what the engine actually holds* (`AB SCALE`, `AB PUPPET`), not only what the code intended.
+- Put the owner's one next action at the end of every report ("owner first look").
+- Now that a session on the PC can build, a quick fix is usually better done directly in that session;
+  spend agents on research and on large features.

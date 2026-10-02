@@ -276,89 +276,20 @@ Cost rules:
 
 ## 7. Handoff
 
-Written when the cloud session stopped, after Phase 2. Status: the rules core and the
-single-player run layer are built and tested. The self-play arena is written but has never been
-compiled with the real compiler or booted. The next step is the owner's PC.
+Status at the end of the cloud session (see `TODO.md` for what to do next):
 
-### What works
-
-- **Rules core** (`src/autobattler/ab_*.cpp`): hex board, combat with every ability, shop and
-  economy, traits, the 34-unit roster with 16 traits (`defaultData()`), all deterministic and
-  integer-only. 5 native test programs, about 510,000 checks, 0 failures, also clean under
-  ASan and UBSan. `make -C tests/autobattler test`.
-- **Roguelite run layer** (`ab_game.cpp`, `ab_bot.cpp`, design in `ROGUELITE.md`): acts of 9-10 nodes,
-  2 lives, retry the same combat after a loss with a one-of-three boost and a shop first, relics,
-  encounters, template-plus-budget enemy comps, a per-run pool, a `Run` struct that a menu can drive
-  one call at a time. It replaced the 8-player game, which the owner decided against. The old
-  multiplayer rules in section 3 ("Rounds", "Bots", "Balance targets") no longer describe the code.
-- **Self-play arena** (`src/autobattler/game/abArena.cpp`, hooks in `gameflow.cpp`,
-  `vsGameSection.cpp`, `generalEnemyMgr.cpp`, `system.cpp`; built only with
-  `python configure.py --non-matching --ab-selfplay`): boots into a VS cave floor, spawns puppeted
-  enemies for six fixed fights, steps the core at 30 Hz, logs `AB RESULT` lines. Default builds are
-  unchanged (checked by diffing the configure data with and without the flag).
-- **Docs and tools:** `engine_map.md` (research), `arena_notes.md` (hooks), `pc_checklist.md` (the PC
-  runbook), `tools/autobattler/compare_selfplay.py` (log versus `selfplay_expected.txt`, tested on
-  fabricated logs), `COSTS.md`.
-
-### What was measured
-
-`./sim 2000 1 3` (3-act runs, committed config, re-measured by the main session, 0 targets out):
-
-- Greedy player clears the run 56% (band 50-70), the weaker scripted player 13% (band 10-20).
-  Both clear act 1 about 95% of the time.
-- Combat 12.0 s on average (band 12-25, at the lower edge), draws 0.8%.
-- All 16 traits within the band on winning boards. No unit on more than 60% of winning boards, but
-  Breadbug sits exactly at 60%.
-- 3-star 1-cost beats 1-star 4-cost 47% of the time.
-- **A 2-act run is far too easy** (greedy clears 92%). The tuning is for 3 acts.
-- Relic outliers, change in clear rate: Study Notes +16 and Haggler's Badge +11 points, cut these first.
-- `sim fight 1` matches `selfplay_expected.txt` byte for byte. The arena's `AB RESULT` lines must too.
-
-Not measured: anything on the GameCube build. The core has never been compiled by Metrowerks.
-
-### What the PC session has to check
-
-Follow `docs/autobattler/pc_checklist.md`: configure, build, install, capture Dolphin's log, run
-`compare_selfplay.py`. In order of likelihood, from its ranked list:
-
-1. **The build fails** under Metrowerks or at link time. Nothing here has met the real compiler. Suspects:
-   `::Game::` at the start of declarations, a class with virtual functions in an anonymous namespace,
-   the multi-char constant `'SLID'`, `J2DPrint` varargs, aggregate init of the nested tables in `ab_data.cpp`.
-2. **No `AB` lines reach Dolphin's log** (look for `AB BOOT`). The arena also draws each result on
-   screen, so a screenshot can stand in.
-3. **Enemy heap overflow** while loading a floor, most likely at preset 5 (bosses). The arena loads
-   one preset's enemy types at a time. Fix: add boss ids to `kSkipEnemyIds`; the results don't change.
-4. **A crash inside one enemy type's own code.** The log ends at `AB SPAWN ... (Name)` with no `AB SPAWN OK`.
-   Fix: skip that id.
-5. The floor reload between presets crashes or hangs (`ARENA_ONE_LOAD = 1` restores a single load).
-6. Puppet looks: hidden or underground starts, IK legs, wrong animation indices (taken from header
-   enums, not the disc), board in a wall, camera or light.
-
-Expect about 4-6 minutes (boot logos, then a 15 s VS countdown before each preset).
-Unresolved from the research: whether `OSReport` reaches the log depends on Dolphin's console type.
-The owner's visual and balance judgments (arena look, animation, the numbers above) are theirs.
-
-### Decisions and caveats for the owner
-
-- **Compiler access.** The cloud network policy denies `files.decomp.dev`, so `mwcc_check.py` never ran
-  and every "compiles" claim means "host g++ -Wall -Wextra -Werror on the core" and "type-checked
-  against the real decomp headers" for the arena. Allowing that host in the environment's network
-  settings gives every later cloud session a real compile check.
-- **No workflow runner.** The saved workflows in `.claude/workflows/` could not be launched (this
-  session has no runner tool), so each was followed by hand with subagents using the scripts' own
-  prompts, models and ordering. The scripts are otherwise unrun.
-- **Bands.** In the rework the bands were applied by player strength (greedy 50-70%, scripted
-  10-20%). The first draft of the targets had them the other way round.
-- **Run-layer choices to confirm** (all in `ROGUELITE.md`, "Deviations and additions"): run starts in
-  a shop with 10 gold, level 3 and a free 1-cost unit; income 5/6/7 per act plus interest; a draw counts
-  as a loss; encounters are relic choice, unit gift, gamble and training; there is no rest node;
-  map shapes are 9/5, 10/5 or 10/6 (nodes/combats).
-- **Next milestones:** Olimar as tactician and the shop/relic/choice menus (section 5, items 2 and 3),
-  built on the `Run` API (flow described in the rework's notes and `ab_core.h`). Do this only after
-  the arena boots. Then: cut Study Notes and Haggler's Badge, add Breadbug threshold 2, re-tune for 2 acts.
-
-### What it cost
-
-3.09 million subagent tokens over 12 agents (Opus 0.82 M for the arena build and review, Sonnet 2.17 M,
-Haiku 0.10 M), plus the main session, which is not counted. Per-run lines are in `COSTS.md`.
-The biggest items: the four map researchers 0.81 M, the arena build 0.49 M, the run-layer rework 0.39 M.
+- **Built and tested natively:** the rules core (combat, shop, traits with real family mechanics, the
+  34-unit roster), and the single-player roguelite run layer (`ROGUELITE.md`). 5 test programs,
+  about 510,000 checks, 0 failures; the sim (`tests/autobattler/sim 2000 1 3`) is in band.
+- **Self-play arena:** booted and checked on the owner's PC; results match `selfplay_expected.txt`;
+  puppet scaling and size classes work. Music, sounds and effects were added last and have not been
+  run. The Metrowerks compiler never ran on the core in the cloud; a local `mwcc_check.py` run is the
+  first thing to do.
+- **Owner tooling:** `tools/autobattler/build_arena.py` (build and install in one command),
+  `tools/autobattler/tune.py` and `include/autobattler/game/abTuning.h` (values to tweak), and
+  `OWNER_GUIDE.md`.
+- **Docs:** `ROGUELITE.md` (design), `TACTICIAN.md` (placement, previews, audio), `TODO.md` (next steps),
+  `engine_map.md`, `audio_fx_map.md`, `arena_notes.md`, `pc_checklist.md`, `COSTS.md`.
+- **Cost:** about 4.4 million subagent tokens (Opus 1.4 M, Sonnet 2.8 M, Haiku 0.1 M); per-run numbers
+  in `COSTS.md`. The saved workflows in `.claude/workflows/` were never run by a workflow runner: each was
+  followed by hand with subagents.
